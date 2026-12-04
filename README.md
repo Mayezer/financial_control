@@ -1,6 +1,6 @@
 # Financial Control
 
-A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), income/expense recording with duplicate submission protection (F1-04/F1-05), transaction listing with combined filters (F1-06), transaction editing/deletion (F1-07), and monthly/category reports (F1-08/F1-09) are implemented, as described in the [FSD](docs/FSD.md). Planning documents and test reports under `docs/` remain local and are excluded from Git.
+A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), income/expense recording with duplicate submission protection (F1-04/F1-05), transaction listing with combined filters (F1-06), transaction editing/deletion (F1-07), and monthly/category reports (F1-08/F1-09) are implemented. Phase 1 has passed its complete acceptance flow (F1-10), including validation, rollback, and persistence after service restarts and container recreation, as described in the [FSD](docs/FSD.md). Planning documents and test reports under `docs/` remain local and are excluded from Git.
 
 ## Setup and execution
 
@@ -132,6 +132,7 @@ python3 scripts/verify_transaction_listing.py
 python3 scripts/verify_transaction_mutations.py
 python3 scripts/verify_monthly_report.py
 python3 scripts/verify_category_report.py
+python3 scripts/verify_phase_one.py
 ```
 
 The environment checks cover clean initialization, connectivity, Flyway V1/V2/V3/V4/V5, direct and proxied API access, local-only ports, persistence after restart/recreation, and database failure/recovery. Category checks cover creation, listing, renaming with a stable identity, API validation, and failure recovery with real PostgreSQL. Transaction checks cover income of R$ 1,000.00 and an expense of R$ 80.00, field errors, rejection without partial writes, exact decimals, restart/recreation, and failure/recovery. Java tests run during the Docker backend build, including a UTC date rollover that still belongs to the previous day in São Paulo.
@@ -146,7 +147,9 @@ F1-08 checks cover the November 2025 acceptance totals, moving an expense into D
 
 F1-09 checks cover multiple categories and both transaction types, reconciliation with monthly totals, exact cents and large amounts, categories with identical names, period boundaries, historical renaming, changes in date/category/type/value, deletion, rollback before commit, original receipt replays, empty periods, database failure/recovery, restart, and container recreation. Angular tests cover separate category columns, exact BRL, safe name rendering, shared period selection, refresh/navigation, and hiding stale groups on failure.
 
-Each local test suite has a dedicated directory: `docs/tests/<test-name>/`, such as `docs/tests/F1-05/report.md` and `docs/tests/F1-05/evidence.json`. Scripts create their evidence directory if needed. Results are recorded in the local [STATUS](docs/STATUS.md) and [F1-09 report](docs/tests/F1-09/report.md); known limitations are in [ERRORS](docs/ERRORS.md). The local [security review](docs/tests/F1-02-security/report.md) records dependency, secret, image, and local endpoint checks.
+F1-10 checks the complete Phase 1 acceptance flow with real PostgreSQL: category creation/renaming, combined ledger filters, the R$ 1,000.00 income and R$ 80.00 expense with a R$ 920.00 November balance (CA-01), moving the expense to December and deleting it (CA-02), invalid amounts and impossible/future dates (CA-03), and rollback after an injected failure before commit (CA-08). It also verifies local port bindings, creation receipt replays after deletion, database failure/recovery, and the same categories, ledger, and reports after restarting and recreating all three services. Browser validation covers the corresponding user flow in a separate disposable instance. The hosted cross-account scenario does not apply to the confirmed local, single-user mode. Phase 2 receipt processing remains pending.
+
+Each local test suite has a dedicated directory: `docs/tests/<test-name>/`, such as `docs/tests/F1-05/report.md` and `docs/tests/F1-05/evidence.json`. Scripts create their evidence directory if needed. Results are recorded in the local [STATUS](docs/STATUS.md) and [Phase 1 acceptance report](docs/tests/F1-10/report.md); known limitations are in [ERRORS](docs/ERRORS.md). The local [security review](docs/tests/F1-02-security/report.md) records dependency, secret, image, and local endpoint checks.
 
 ## Version control and project conventions
 
