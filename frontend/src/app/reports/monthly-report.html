@@ -1,0 +1,47 @@
+<div class="page-heading"><h1>Relatório mensal</h1><p>Confira as entradas, saídas e o saldo pela data de cada movimentação.</p></div>
+<section class="monthly-panel" aria-labelledby="report-title" [attr.aria-busy]="loading()">
+  <div class="transaction-heading">
+    <div><h2 id="report-title">Resumo do período</h2><p>Escolha o mês e o ano que deseja consultar.</p></div>
+    <button type="button" (click)="load()" [disabled]="loading()">Atualizar relatório</button>
+  </div>
+  <form (submit)="apply($event)" novalidate>
+    <fieldset class="report-filters" [disabled]="loading()">
+      <legend class="visually-hidden">Período do relatório mensal</legend>
+      <div class="transaction-field">
+        <label for="report-month">Mês</label>
+        <select #month id="report-month" name="month" [value]="filters().month" (change)="change('month', month.value)"
+          [attr.aria-invalid]="errors().month ? 'true' : null" [attr.aria-describedby]="errors().month ? 'report-month-error' : null">
+          <option value="">Selecione o mês</option>
+          @for (name of months; track $index) { <option [value]="($index + 1).toString()">{{ name }}</option> }
+        </select>
+        @if (errors().month) { <p id="report-month-error" class="field-error" role="alert">{{ errors().month }}</p> }
+      </div>
+      <div class="transaction-field">
+        <label for="report-year">Ano</label>
+        <input #year id="report-year" name="year" type="text" inputmode="numeric" [value]="filters().year" (input)="change('year', year.value)"
+          [attr.aria-invalid]="errors().year ? 'true' : null" [attr.aria-describedby]="errors().year ? 'report-year-error' : null">
+        @if (errors().year) { <p id="report-year-error" class="field-error" role="alert">{{ errors().year }}</p> }
+      </div>
+      <button class="primary-button" type="submit">Consultar período</button>
+    </fieldset>
+  </form>
+  <div role="status" aria-live="polite" aria-atomic="true">
+    @if (loading()) {
+      <p class="ledger-notice">Carregando relatório…</p>
+    } @else if (report(); as summary) {
+      <h3 class="report-period">{{ months[summary.month - 1] }} de {{ summary.year }}</h3>
+      <dl class="report-totals">
+        <div><dt>Total de entradas</dt><dd class="report-income">{{ formatAmount(summary.income) }}</dd></div>
+        <div><dt>Total de saídas</dt><dd class="report-expenses">{{ formatAmount(summary.expenses) }}</dd></div>
+        <div><dt>Saldo do mês</dt><dd [class.report-income]="!summary.balance.startsWith('-')" [class.report-expenses]="summary.balance.startsWith('-')">{{ formatAmount(summary.balance) }}</dd></div>
+      </dl>
+      @if (summary.transactionCount === 0) {
+        <div class="category-empty"><h3>Nenhum lançamento neste período</h3><p>Escolha outro mês ou <a href="#transactions">registre uma movimentação</a>.</p></div>
+      }
+      <p class="field-hint">O saldo corresponde às entradas menos as saídas deste mês.</p>
+    }
+  </div>
+  @if (loadError()) {
+    <div class="ledger-notice"><p class="field-error" role="alert">Não foi possível carregar o relatório. Confira os serviços locais e tente novamente.</p><button type="button" (click)="load()">Tentar novamente</button></div>
+  }
+</section>

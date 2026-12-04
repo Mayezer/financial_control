@@ -4,11 +4,12 @@ import { timeout } from 'rxjs';
 import { Categories } from './categories/categories';
 import { Transactions } from './transactions/transactions';
 import { TransactionList } from './transactions/transaction-list';
+import { MonthlyReportComponent } from './reports/monthly-report';
 
 @Component({
   selector: 'app-root',
   templateUrl: './app.html',
-  imports: [Categories, Transactions, TransactionList],
+  imports: [Categories, Transactions, TransactionList, MonthlyReportComponent],
 })
 export class App {
   private readonly http = inject(HttpClient);
@@ -16,12 +17,12 @@ export class App {
   readonly page = signal(this.pageFromHash());
 
   private pageFromHash(): string {
-    return ['#categories', '#transactions'].includes(location.hash) ? location.hash.slice(1) : 'overview';
+    return ['#categories', '#transactions', '#reports'].includes(location.hash) ? location.hash.slice(1) : 'overview';
   }
 
   @HostListener('window:hashchange')
   onHashChange(): void {
-    if (['#categories', '#transactions'].includes(location.hash)) this.page.set(this.pageFromHash());
+    if (['#categories', '#transactions', '#reports'].includes(location.hash)) this.page.set(this.pageFromHash());
     else if (location.hash === '#overview' || location.hash === '') this.page.set('overview');
   }
 

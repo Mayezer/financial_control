@@ -39,6 +39,32 @@ describe('App', () => {
 
   afterEach(() => http.verify());
 
+  it('opens monthly reports directly, preserves the section on skip and reloads after navigation', () => {
+    window.history.replaceState(null, '', '/#reports');
+    const fixture = TestBed.createComponent(App);
+    http.expectOne('/api/actuator/health/readiness').flush({ status: 'UP' });
+    fixture.detectChanges();
+    const load = (balance: string) => {
+      http.expectOne('/api/transactions/context').flush({ today: '2026-12-04', timeZone: 'America/Sao_Paulo' });
+      http.expectOne('/api/reports/monthly?month=12&year=2026').flush({
+        month: 12, year: 2026, income: '1000.00', expenses: balance === '920.00' ? '80.00' : '0.00', balance, transactionCount: 2,
+      });
+      fixture.detectChanges();
+    };
+    load('920.00');
+    window.history.replaceState(null, '', '/#main');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('h1').textContent).toBe('Relatório mensal');
+    expect(fixture.nativeElement.querySelector('a[aria-current="page"]').getAttribute('href')).toBe('#reports');
+    window.history.replaceState(null, '', '/#overview');
+    window.dispatchEvent(new HashChangeEvent('hashchange')); fixture.detectChanges();
+    window.history.replaceState(null, '', '/#reports');
+    window.dispatchEvent(new HashChangeEvent('hashchange')); fixture.detectChanges();
+    load('1000.00');
+    expect(fixture.nativeElement.querySelectorAll('dd')[2].textContent).toBe('R$ 1.000,00');
+  });
+
   it('opens transactions directly and preserves the section when skipping to content', () => {
     window.history.replaceState(null, '', '/#transactions');
     const fixture = TestBed.createComponent(App);

@@ -1,6 +1,6 @@
 # Financial Control
 
-A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), income/expense recording with duplicate submission protection (F1-04/F1-05), transaction listing with combined filters (F1-06), and transaction editing/deletion (F1-07) are implemented. Monthly and category reports are planned in the [FSD](docs/FSD.md). Planning documents and test reports under `docs/` remain local and are excluded from Git.
+A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), income/expense recording with duplicate submission protection (F1-04/F1-05), transaction listing with combined filters (F1-06), transaction editing/deletion (F1-07), and monthly reports (F1-08) are implemented. Category reports are planned in the [FSD](docs/FSD.md). Planning documents and test reports under `docs/` remain local and are excluded from Git.
 
 ## Setup and execution
 
@@ -74,7 +74,7 @@ Combine any of **Mês** (month), **Ano** (year), **Tipo** (type), and **Categori
 GET /api/transactions?month=11&year=2026&type=EXPENSE&categoryId=1
 ```
 
-Amounts remain decimal strings and dates remain `YYYY-MM-DD`, without timezone conversion. Listing reuses the existing schema and migrations. Editing and deletion are available through the row actions described below. Reports belong to later stages.
+Amounts remain decimal strings and dates remain `YYYY-MM-DD`, without timezone conversion. Listing reuses the existing schema and migrations. Editing and deletion are available through the row actions described below. Monthly reports are available in the section described below; category reports belong to F1-09.
 
 ## Editing and deleting transactions
 
@@ -85,6 +85,27 @@ Choose **Excluir** and then **Confirmar exclusão** to remove a transaction perm
 Failures preserve the edit fields and do not display a success message or optimistically replace/remove a ledger row. A database failure before commit rolls the operation back entirely. If a response is lost, the server may already have committed: cancel and refresh the ledger to check the current state before another attempt. Edit drafts are kept while the editor is open; navigation or reload discards them. This differs from the creation form's session recovery.
 
 `PUT /api/transactions/{id}` accepts the same body as creation, without an `Idempotency-Key`, and returns HTTP 200 with the updated transaction and the same identifier. `DELETE /api/transactions/{id}` returns HTTP 204 without a body. Invalid fields or malformed identifiers return HTTP 400; an absent or previously deleted transaction returns HTTP 404. Database failures return HTTP 503. Each update/delete is one atomic SQL statement; creation reserves its identity and stores its result in one database transaction. An old creation request cannot restore an edited or deleted record; a new request identity can create a separate transaction.
+
+## Monthly reports
+
+Open **Relatório mensal** in the navigation or the [local monthly report](http://127.0.0.1:4200/#reports). The initial month and year come from the backend calendar in the configured application time zone. Select both fields and choose **Consultar período** to see total income, total expenses, and the monthly balance. The balance is income minus expenses for that period, including negative results. The report uses each transaction's movement date and does not carry forward balances from earlier months.
+
+A month with no transactions shows three zero totals and **Nenhum lançamento neste período**. A month with equal income and expenses has a zero balance without being marked empty. **Atualizar relatório** refreshes the last applied period while preserving draft filter edits. Opening the section again also fetches current data, so confirmed creations, edits, and deletions appear on the next query. A failed query hides previous totals and provides a retry; it never presents unavailable data as an empty month.
+
+`GET /api/reports/monthly?month=11&year=2025` requires `month` (1–12) and `year` (1–9999) and returns:
+
+```json
+{
+  "month": 11,
+  "year": 2025,
+  "income": "1000.00",
+  "expenses": "80.00",
+  "balance": "920.00",
+  "transactionCount": 2
+}
+```
+
+Missing, empty, or malformed periods return HTTP 400 with field errors. Valid empty periods return HTTP 200 with `"0.00"` totals and a zero count; database unavailability returns HTTP 503. A single SQL aggregate reads the current ledger, using PostgreSQL `numeric` and Java `BigDecimal`. All monetary results remain strings with two decimal places, including sums above JavaScript's safe integer range. The frontend formats those strings without floating point conversion. Existing migrations suffice; original creation receipts do not contribute to reports after an entry is edited or deleted.
 
 ## Verification
 
@@ -103,6 +124,7 @@ python3 scripts/verify_transactions.py
 python3 scripts/verify_idempotency.py
 python3 scripts/verify_transaction_listing.py
 python3 scripts/verify_transaction_mutations.py
+python3 scripts/verify_monthly_report.py
 ```
 
 The environment checks cover clean initialization, connectivity, Flyway V1/V2/V3/V4/V5, direct and proxied API access, local-only ports, persistence after restart/recreation, and database failure/recovery. Category checks cover creation, listing, renaming with a stable identity, API validation, and failure recovery with real PostgreSQL. Transaction checks cover income of R$ 1,000.00 and an expense of R$ 80.00, field errors, rejection without partial writes, exact decimals, restart/recreation, and failure/recovery. Java tests run during the Docker backend build, including a UTC date rollover that still belongs to the previous day in São Paulo.
@@ -113,7 +135,9 @@ F1-06 checks cover all combinations of month, year, type, and category using fic
 
 F1-07 checks cover editing every field with exact decimals and a stable identifier, movement between filtered periods/categories, backend validation, missing records, populated V5 migration, and deletion. Real PostgreSQL triggers inject failures after update/delete but before commit to prove that the entire previous record remains available. The suite also checks creation rollback, database outage/recovery, restart/recreation, legacy entries, and original creation replays after edits/deletion. Angular tests cover editor prefilling, validation, cancellation, confirmation, repeated clicks, errors, and refreshing the ledger with the applied filters.
 
-Each local test suite has a dedicated directory: `docs/tests/<test-name>/`, such as `docs/tests/F1-05/report.md` and `docs/tests/F1-05/evidence.json`. Scripts create their evidence directory if needed. Results are recorded in the local [STATUS](docs/STATUS.md) and [F1-07 report](docs/tests/F1-07/report.md); known limitations are in [ERRORS](docs/ERRORS.md). The local [security review](docs/tests/F1-02-security/report.md) records dependency, secret, image, and local endpoint checks.
+F1-08 checks cover the November 2025 acceptance totals, moving an expense into December, deletion to an empty month, exact `0.10 + 0.20`, negative and balanced months, leap day and period boundaries, amounts above JavaScript's safe integer range, invalid periods, real rollback before commit, creation receipt replays, database failure/recovery, restart, and container recreation. Angular tests cover period initialization from the backend calendar, filtering, exact BRL, empty/error/loading states, retry, cancellation of obsolete requests, and navigation refresh.
+
+Each local test suite has a dedicated directory: `docs/tests/<test-name>/`, such as `docs/tests/F1-05/report.md` and `docs/tests/F1-05/evidence.json`. Scripts create their evidence directory if needed. Results are recorded in the local [STATUS](docs/STATUS.md) and [F1-08 report](docs/tests/F1-08/report.md); known limitations are in [ERRORS](docs/ERRORS.md). The local [security review](docs/tests/F1-02-security/report.md) records dependency, secret, image, and local endpoint checks.
 
 ## Version control and project conventions
 

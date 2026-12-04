@@ -6,6 +6,7 @@
       <a href="#overview" [attr.aria-current]="page() === 'overview' ? 'page' : null">Visão geral</a>
       <a href="#transactions" [attr.aria-current]="page() === 'transactions' ? 'page' : null">Lançamentos</a>
       <a href="#categories" [attr.aria-current]="page() === 'categories' ? 'page' : null">Categorias</a>
+      <a href="#reports" [attr.aria-current]="page() === 'reports' ? 'page' : null">Relatório mensal</a>
       <span aria-disabled="true">Comprovantes <small>Em breve</small></span>
     </nav>
     <div class="local-note"><span class="local-dot" aria-hidden="true"></span>Uso individual neste computador</div>
@@ -16,6 +17,8 @@
     <main id="main">
       @if (page() === 'categories') {
         <app-categories />
+      } @else if (page() === 'reports') {
+        <app-monthly-report />
       } @else if (page() === 'transactions') {
         <app-transactions (created)="ledger.load()" />
         <app-transaction-list #ledger />
