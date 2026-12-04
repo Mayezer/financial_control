@@ -1,6 +1,6 @@
 # Financial Control
 
-A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), income/expense recording with duplicate submission protection (F1-04/F1-05), transaction listing with combined filters (F1-06), transaction editing/deletion (F1-07), and monthly/category reports (F1-08/F1-09) are implemented. Phase 1 has passed its complete acceptance flow (F1-10), including validation, rollback, and persistence after service restarts and container recreation, as described in the [FSD](docs/FSD.md). Planning documents and test reports under `docs/` remain local and are excluded from Git.
+A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), income/expense recording with duplicate submission protection (F1-04/F1-05), transaction listing with combined filters (F1-06), transaction editing/deletion (F1-07), and monthly/category reports (F1-08/F1-09) are implemented. Phase 1 has passed its complete acceptance flow (F1-10), including validation, rollback, and persistence after service restarts and container recreation, as described in the [FSD](docs/FSD.md). Phase 2 receipt scope, field rules, and reference samples (F2-01) were approved on December 4, 2026; receipt processing is not available yet. Planning documents and test reports under `docs/` remain local and are excluded from Git.
 
 ## Setup and execution
 
@@ -112,6 +112,22 @@ A month with no transactions shows three zero totals and **Nenhum lançamento ne
 ```
 
 Missing, empty, or malformed periods return HTTP 400 with field errors. Valid empty periods return HTTP 200 with `"0.00"` totals and a zero count; database unavailability returns HTTP 503. A single SQL aggregate groups the current ledger by category identifier and current name, using PostgreSQL `numeric`. Java `BigDecimal` sums those same groups into the monthly totals, so both views use the same database snapshot. Empty periods return `"categories": []`. All monetary results remain strings with two decimal places, including sums above JavaScript's safe integer range. The frontend formats those strings without floating point conversion. Existing migrations suffice; original creation receipts do not contribute to reports after an entry is edited or deleted.
+
+## Receipt scope and reference samples (F2-01)
+
+The approved initial scope is simple Portuguese-language receipts in BRL, with one receipt per file and an identifiable issuer, issue date, and total paid. It covers text PDFs, scanned PDFs without embedded text, JPG/JPEG, and PNG. The product owner approved this scope, the field rules, and the reference sample checks on December 4, 2026, completing F2-01.
+
+The approved rules select the explicitly identified issue date rather than a due date; the date must exist and be on or before today in `America/Sao_Paulo`. The labeled total paid takes precedence over subtotal, discount, cash tendered, and change. Amounts use Brazilian notation, remain positive exact decimals with at most two decimal places, and are never implicitly rounded. The issuer is the identified issuing business, preserving spelling and accents while normalizing whitespace. Missing, invalid, or conflicting candidates identify the affected field; an unreadable document requires a legible replacement. A batch with any content error cannot publish a partial spreadsheet.
+
+The local [F2-01 review report](docs/tests/F2-01/report.md) and [sample manifest](docs/tests/F2-01/manifest.json) describe **15 synthetic documents**, including six accepted cases and nine rejection cases. Each file has an expected result or a field-specific rejection and a SHA-256 fingerprint. Cases cover all four formats, subtotal versus total, issue versus due date, missing fields, unreadable content, ambiguous fields, invalid dates/amounts, and future dates. The future-date case uses a fixed reference day of December 4, 2026, independently of when the corpus is inspected. Three valid files define the future CA-04 three-row export; two valid files plus a missing-total file define CA-05 failure without partial download.
+
+Review the originals and expected results through the local gallery:
+
+```bash
+python3 -m http.server 42121 --bind 127.0.0.1 --directory docs/tests/F2-01
+```
+
+Then open the [F2-01 sample review](http://127.0.0.1:42121/). This serves only fictitious review material, independently of the application and database. The corpus, previews, generator, and reports stay under the Git-ignored `docs/` directory. Structural verification checks formats, PDF text/image layers, exact expected values, and file integrity; it does not run application extraction or OCR. F2-02 will choose production libraries, upload limits, and retention. Upload, extraction, XLSX generation, and reprocessing follow in their respective FSD stages.
 
 ## Verification
 
