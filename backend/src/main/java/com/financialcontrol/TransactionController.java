@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -38,7 +40,13 @@ public class TransactionController {
     }
 
     @PostMapping
-    public ResponseEntity<?> create(@RequestBody TransactionInput input) {
+    public ResponseEntity<?> create(@RequestBody TransactionInput input,
+            @RequestHeader(value = "Idempotency-Key", required = false) String requestKey) {
+        if (requestKey == null || !requestKey.matches("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) {
+            return ResponseEntity.badRequest().body(new ApiError(
+                    "Envie uma identidade UUID no cabeçalho Idempotency-Key.", Map.of()));
+        }
+        var requestId = UUID.fromString(requestKey);
         var fields = new LinkedHashMap<String, String>();
         if (!"INCOME".equals(input.type()) && !"EXPENSE".equals(input.type())) {
             fields.put("type", "Selecione Entrada ou Saída.");
@@ -73,15 +81,30 @@ public class TransactionController {
         }
         if (!fields.isEmpty()) return invalid(fields);
 
+        var description = input.description() == null ? "" : ((String) input.description()).strip();
         var saved = jdbc.query("""
-                INSERT INTO finance.transactions (type, amount, category_id, movement_date, description)
-                SELECT ?, ?, id, ?, ? FROM finance.categories WHERE id = ?
+                INSERT INTO finance.transactions (type, amount, category_id, movement_date, description, request_id)
+                SELECT ?, ?, id, ?, ?, ? FROM finance.categories WHERE id = ?
+                ON CONFLICT (request_id) DO NOTHING
                 RETURNING id, type, amount, category_id, movement_date, description
                 """, TransactionController::transaction, input.type(), amount, Date.valueOf(movementDate),
-                input.description() == null ? "" : ((String) input.description()).strip(), categoryId);
-        return saved.isEmpty()
-                ? invalid(Map.of("categoryId", "Selecione uma categoria existente."))
-                : ResponseEntity.status(201).body(saved.getFirst());
+                description, requestId, categoryId);
+        if (!saved.isEmpty()) return ResponseEntity.status(201).body(saved.getFirst());
+
+        // Uma segunda consulta vê também o envio concorrente que acabou de confirmar a gravação.
+        var previous = jdbc.query("""
+                SELECT id, type, amount, category_id, movement_date, description
+                FROM finance.transactions WHERE request_id = ?
+                """, TransactionController::transaction, requestId);
+        if (previous.isEmpty()) return invalid(Map.of("categoryId", "Selecione uma categoria existente."));
+        var transaction = previous.getFirst();
+        if (!transaction.type().equals(input.type()) || new BigDecimal(transaction.amount()).compareTo(amount) != 0
+                || transaction.categoryId() != categoryId || !transaction.movementDate().equals(movementDate)
+                || !transaction.description().equals(description)) {
+            return ResponseEntity.status(409).body(new ApiError(
+                    "Esta solicitação já foi usada com outros dados. Nenhum novo lançamento foi criado.", Map.of()));
+        }
+        return ResponseEntity.status(201).body(transaction);
     }
 
     private static ResponseEntity<ApiError> invalid(Map<String, String> fields) {

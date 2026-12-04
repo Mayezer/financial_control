@@ -26,7 +26,7 @@ export class TransactionService {
     return this.http.get<CalendarContext>('/api/transactions/context');
   }
 
-  create(input: TransactionInput) {
-    return this.http.post<Transaction>('/api/transactions', input);
+  create(input: TransactionInput, requestKey: string) {
+    return this.http.post<Transaction>('/api/transactions', input, { headers: { 'Idempotency-Key': requestKey } });
   }
 }

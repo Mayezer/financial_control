@@ -10,6 +10,7 @@ import tempfile
 import urllib.error
 import urllib.request
 from zoneinfo import ZoneInfo
+from uuid import uuid4
 
 from verify_environment import OPENER, RESULTS, ROOT, check, free_port, wait_ready
 
@@ -25,7 +26,7 @@ def main():
     def request(base, method="GET", path="/transactions/context", payload=None, raw=None):
         data = raw if raw is not None else json.dumps(payload).encode() if method == "POST" else None
         query = urllib.request.Request(base + path, data=data, method=method,
-                                       headers={"Content-Type": "application/json"})
+                                       headers={"Content-Type": "application/json", "Idempotency-Key": str(uuid4())})
         try:
             response = OPENER.open(query, timeout=15)
         except urllib.error.HTTPError as error:
@@ -55,8 +56,8 @@ def main():
         try:
             print("Compilando e subindo F1-04 em ambiente isolado…", flush=True)
             run("up", "--build", "-d", "--wait", "--wait-timeout", "180")
-            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3",
-                  "Flyway aplica V1, V2 e V3 em banco vazio")
+            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4",
+                  "Flyway aplica V1, V2, V3 e V4 em banco vazio")
             check(sql("SELECT count(*) FROM finance.transactions") == "0" and request(proxy, path="/categories") == (200, []),
                   "Banco começa sem lançamentos ou categorias pré-cadastradas")
             status, context = request(direct)
@@ -156,7 +157,7 @@ def main():
             print("Removendo somente contêineres e volume de F1-04…", flush=True)
             run("down", "--volumes", "--remove-orphans")
 
-    evidence = ROOT / "docs/tests/F1-04-evidence.json"
+    evidence = ROOT / "docs/tests/F1-04/evidence.json"
     evidence.parent.mkdir(parents=True, exist_ok=True)
     evidence.write_text(json.dumps({
         "checked_at": datetime.now(ZoneInfo("America/Sao_Paulo")).isoformat(),

@@ -9,6 +9,7 @@ describe('Transactions', () => {
   const context = { today: '2026-12-04', timeZone: 'America/Sao_Paulo' };
 
   beforeEach(() => {
+    sessionStorage.clear();
     TestBed.configureTestingModule({
       imports: [Transactions], providers: [provideHttpClient(), provideHttpClientTesting()],
     });
@@ -17,7 +18,7 @@ describe('Transactions', () => {
     fixture.detectChanges();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => { http.verify(); sessionStorage.clear(); });
 
   function load(categories = [{ id: 7, name: 'Alimentação' }]): void {
     http.expectOne('/api/categories').flush(categories);
@@ -63,6 +64,7 @@ describe('Transactions', () => {
     http.expectOne('/api/transactions/context').flush(context);
     submit();
     const request = http.expectOne({ method: 'POST', url: '/api/transactions' });
+    expect(request.request.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
     expect(request.request.body).toEqual({ type, amount: exact, categoryId: 7, movementDate: '2026-12-04', description: '' });
     expect(fixture.nativeElement.textContent).not.toContain('Lançamento salvo');
     request.flush({ ...request.request.body, id: 1 });
@@ -158,6 +160,138 @@ describe('Transactions', () => {
     expect(fixture.componentInstance.form().amount).toBe('80,00');
     expect(fixture.nativeElement.textContent).toContain('Não foi possível verificar a data atual');
     http.expectNone('/api/transactions');
+  });
+
+  it('retries a lost response with the same identity and payload and blocks edits and double clicks', () => {
+    load();
+    fill();
+    submit();
+    http.expectOne('/api/transactions/context').flush(context);
+    const first = http.expectOne('/api/transactions');
+    const key = first.request.headers.get('Idempotency-Key');
+    const input = first.request.body;
+    first.error(new ProgressEvent('error'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('fieldset').disabled).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('Confirmar lançamento pendente');
+    change('amount', '90,00');
+    expect(fixture.componentInstance.form().amount).toBe('80,00');
+    submit();
+    http.expectNone('/api/transactions');
+    fixture.componentInstance.retry();
+    fixture.componentInstance.retry();
+    const retry = http.expectOne('/api/transactions');
+    expect(retry.request.headers.get('Idempotency-Key')).toBe(key);
+    expect(retry.request.body).toEqual(input);
+    retry.flush({ ...input, id: 4 });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Lançamento salvo');
+    expect(sessionStorage.getItem('financial-control.pending-transaction')).toBeNull();
+    expect(fixture.nativeElement.querySelector('fieldset').disabled).toBe(false);
+  });
+
+  it('recovers the original attempt after recreating the page, even if the calendar is unavailable', () => {
+    load();
+    fill();
+    submit();
+    http.expectOne('/api/transactions/context').flush(context);
+    const first = http.expectOne('/api/transactions');
+    const key = first.request.headers.get('Idempotency-Key');
+    const input = first.request.body;
+    fixture.destroy();
+    expect(first.cancelled).toBe(true);
+    fixture = TestBed.createComponent(Transactions);
+    fixture.detectChanges();
+    const calendar = http.expectOne('/api/transactions/context');
+    http.expectOne('/api/categories').flush({}, { status: 503, statusText: 'Unavailable' });
+    expect(calendar.cancelled).toBe(true);
+    expect(fixture.componentInstance.form().amount).toBe('80.00');
+    fixture.componentInstance.retry();
+    http.expectNone('/api/transactions/context');
+    const retry = http.expectOne('/api/transactions');
+    expect(retry.request.headers.get('Idempotency-Key')).toBe(key);
+    expect(retry.request.body).toEqual(input);
+    retry.flush({ ...input, id: 4 });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Lançamento salvo');
+  });
+
+  it('uses a new identity for a deliberate second transaction with identical data', () => {
+    load();
+    fill();
+    submit();
+    http.expectOne('/api/transactions/context').flush(context);
+    const first = http.expectOne('/api/transactions');
+    const key = first.request.headers.get('Idempotency-Key');
+    const input = first.request.body;
+    first.flush({ ...input, id: 1 });
+    fixture.detectChanges();
+    fill();
+    submit();
+    http.expectOne('/api/transactions/context').flush(context);
+    const second = http.expectOne('/api/transactions');
+    expect(second.request.body).toEqual(input);
+    expect(second.request.headers.get('Idempotency-Key')).not.toBe(key);
+    second.flush({ ...input, id: 2 });
+  });
+
+  it('explains a conflict without claiming success and allows reviewing the form', () => {
+    load();
+    fill();
+    submit();
+    http.expectOne('/api/transactions/context').flush(context);
+    http.expectOne('/api/transactions').flush({}, { status: 409, statusText: 'Conflict' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('já foi usada com outros dados');
+    expect(fixture.nativeElement.textContent).not.toContain('Lançamento salvo');
+    expect(fixture.componentInstance.form().amount).toBe('80,00');
+    expect(fixture.componentInstance.pending()).toBeNull();
+  });
+
+  it('never submits if the pending attempt cannot be stored', () => {
+    load();
+    fill();
+    const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage unavailable'); });
+    try {
+      submit();
+      http.expectOne('/api/transactions/context').flush(context);
+      fixture.detectChanges();
+      http.expectNone('/api/transactions');
+      expect(fixture.nativeElement.textContent).toContain('Nenhum lançamento foi enviado');
+      expect(fixture.componentInstance.saving()).toBe(false);
+    } finally { storage.mockRestore(); }
+  });
+
+  it('keeps a timed out request available for a safe retry', () => {
+    load();
+    fill();
+    vi.useFakeTimers();
+    try {
+      submit();
+      http.expectOne('/api/transactions/context').flush(context);
+      const request = http.expectOne('/api/transactions');
+      vi.advanceTimersByTime(15000);
+      expect(request.cancelled).toBe(true);
+      expect(fixture.componentInstance.saving()).toBe(false);
+      expect(fixture.componentInstance.pending()?.key).toBe(request.request.headers.get('Idempotency-Key'));
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('unlocks a confirmed form even if storage cleanup becomes unavailable', () => {
+    load();
+    fill();
+    submit();
+    http.expectOne('/api/transactions/context').flush(context);
+    const request = http.expectOne('/api/transactions');
+    const storage = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('Storage unavailable'); });
+    try {
+      request.flush({ ...request.request.body, id: 1 });
+      fixture.detectChanges();
+      expect(fixture.componentInstance.pending()).toBeNull();
+      expect(fixture.nativeElement.querySelector('fieldset').disabled).toBe(false);
+      expect(fixture.componentInstance.form().amount).toBe('');
+      expect(fixture.nativeElement.textContent).toContain('Lançamento salvo');
+    } finally { storage.mockRestore(); }
   });
 
   it('distinguishes a loading failure from the empty state and recovers with fresh categories', () => {

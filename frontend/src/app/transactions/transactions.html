@@ -16,7 +16,7 @@
     <div class="transaction-guidance"><h3>Crie sua primeira categoria</h3><p>Abra <a href="#categories">Categorias</a>, crie uma categoria e volte para registrar sua movimentação.</p></div>
   }
   <form (submit)="save($event)" novalidate [attr.aria-busy]="saving()">
-    <fieldset class="transaction-fields" [disabled]="loading() || loadError() || !categories().length || saving()">
+    <fieldset class="transaction-fields" [disabled]="loading() || loadError() || !categories().length || saving() || pending() || recoveryBlocked()">
       <legend class="visually-hidden">Dados do lançamento</legend>
       <div class="transaction-field">
         <label for="transaction-type">Tipo</label>
@@ -63,6 +63,13 @@
       <div class="transaction-actions"><button class="primary-button" type="submit">{{ saving() ? 'Salvando…' : 'Salvar lançamento' }}</button></div>
     </fieldset>
   </form>
+  @if (pending() && !saved()) {
+    <div class="transaction-guidance" role="status">
+      <h3>Lançamento aguardando confirmação</h3>
+      <p>Os dados desta tentativa estão preservados nesta aba, inclusive após recarregar a página. Confirme o resultado antes de cadastrar outro lançamento. A nova tentativa não duplica o registro.</p>
+      <button type="button" class="primary-button" (click)="retry()" [disabled]="saving()">{{ saving() ? 'Confirmando…' : 'Confirmar lançamento pendente' }}</button>
+    </div>
+  }
   @if (saveError()) { <p class="field-error" role="alert">{{ saveError() }}</p> }
   <div class="transaction-confirmation" role="status" aria-live="polite" aria-atomic="true">
     @if (saved(); as transaction) {

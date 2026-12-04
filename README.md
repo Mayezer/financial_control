@@ -1,12 +1,12 @@
 # Financial Control
 
-Aplicação individual e local em Java 25, Spring Boot, Angular e PostgreSQL. Estão implementados o ambiente inicial, a criação, listagem e renomeação de categorias (F1-03) e o cadastro de entradas e saídas (F1-04). Proteção contra envios repetidos, consulta e alteração de lançamentos e relatórios seguem nas próximas etapas do [FSD](docs/FSD.md).
+A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), and income/expense recording with duplicate submission protection (F1-04/F1-05) are implemented. Transaction browsing, editing, deletion, and reports are planned in the [FSD](docs/FSD.md). Planning documents and test reports under `docs/` remain local and are excluded from Git.
 
-## Preparar e executar
+## Setup and execution
 
-Pré-requisitos: Docker Engine 28 ou superior e Docker Compose com suporte a `--wait`. As portas são publicadas apenas em `127.0.0.1`; o banco permanece em uma rede interna, compartilhada somente com o backend. Interface e API também compartilham uma rede bridge para permitir o encaminhamento das portas locais. A primeira compilação baixa dependências e imagens públicas.
+Requirements: Docker Engine 28 or later and Docker Compose with `--wait` support. Published ports bind only to `127.0.0.1`. PostgreSQL stays on an internal network shared only with the backend. The frontend and API also share a bridge network for local port forwarding. The first build downloads public dependencies and images.
 
-Crie a configuração local com uma senha aleatória (o comando preserva um `.env` existente):
+Create the local configuration with a random password. This command preserves an existing `.env`:
 
 ```bash
 python3 - <<'PY'
@@ -24,27 +24,27 @@ PY
 docker compose up --build -d --wait
 ```
 
-Abra a [interface local](http://127.0.0.1:4200). A [verificação direta da API](http://127.0.0.1:8080/api/actuator/health/readiness) retorna `UP` quando o PostgreSQL está disponível. Sem banco, a API retorna HTTP 503; a tela permite verificar novamente. Não há login neste modo individual.
+Open the [local interface](http://127.0.0.1:4200). The [API readiness endpoint](http://127.0.0.1:8080/api/actuator/health/readiness) returns `UP` when PostgreSQL is available. If the database is unavailable, the API returns HTTP 503 and the interface lets you check again. This single-user mode has no login.
 
-O `.env` define as credenciais, o fuso e as portas do host. A API usa `/api`, e a interface encaminha esse caminho ao backend sem CORS ou serviços externos. Fora do Compose, o backend assume `127.0.0.1`; no contêiner ele atende na rede interna, com a publicação do host restrita ao loopback. O fuso configurado determina o dia atual para rejeitar datas futuras nos lançamentos, independentemente do fuso do navegador ou contêiner.
+The `.env` file configures credentials, the application time zone, and host ports. The API uses `/api`, which the frontend forwards to the backend without CORS or external services. Outside Compose, the backend defaults to `127.0.0.1`; inside its container, it listens on the service network while the host port remains restricted to loopback. The configured time zone determines today's date for rejecting future transactions, independently of browser or container time zones.
 
-Os três serviços iniciam sem root. As imagens atualizam os pacotes da distribuição na compilação. O PostgreSQL usa a imagem base 18.6, com o mesmo formato de dados e volume; inicia diretamente como o usuário do sistema `postgres`, dispensando o auxiliar `gosu`. Isso não altera os privilégios da conta SQL da aplicação, cuja separação da conta administrativa está registrada como recomendação em [F1-02-security](docs/tests/F1-02-security.md).
+All three services run without root. Their images update distribution packages during the build. PostgreSQL uses the 18.6 base image with the same data format and volume; it starts directly as the `postgres` operating-system user without `gosu`. The application's SQL account still shares administrative privileges. Separating those roles remains a recommendation in the local [F1-02 security report](docs/tests/F1-02-security/report.md).
 
-Para parar: `docker compose down`. O volume `postgres-data` preserva os dados após parada ou recriação dos contêineres. O comando `docker compose down --volumes` apaga os dados; use-o somente para descartar uma base de testes. Alterar a senha no `.env` não altera a senha de um banco já inicializado.
+Stop the application with `docker compose down`. The `postgres-data` volume preserves data across stops and container recreation. **`docker compose down --volumes` deletes data**; use it only to discard a test database. Changing the password in `.env` does not change the password of an initialized database.
 
-## Categorias
+## Categories
 
-Abra **Categorias** na navegação ou na [seção local](http://127.0.0.1:4200/#categories). A lista começa vazia: crie sua primeira categoria pelo nome e use **Renomear** para alterá-la. Renomear mantém o identificador. Nome vazio ou composto apenas por espaços é rejeitado na interface e na API. Não há exclusão de categorias nesta etapa.
+Open **Categorias** in the navigation or the [local categories section](http://127.0.0.1:4200/#categories). The list starts empty. Create the first category by name and use **Renomear** to change it. Renaming preserves the identifier. The interface and API reject empty or whitespace-only names. Category deletion is not available yet.
 
-A API oferece `GET /api/categories`, `POST /api/categories` com `{"name":"Alimentação"}` e `PUT /api/categories/{id}` com o novo nome. A listagem retorna objetos `id` e `name`, usados também na seleção do formulário de lançamentos.
+The API exposes `GET /api/categories`, `POST /api/categories` with `{"name":"Groceries"}`, and `PUT /api/categories/{id}` with the new name. Listing returns `id` and `name` objects, also used by the transaction form's category selector.
 
-## Registrar entradas e saídas
+## Recording income and expenses
 
-Abra **Lançamentos** na navegação ou no [formulário local](http://127.0.0.1:4200/#transactions). Selecione Entrada ou Saída, informe valor positivo em reais, categoria existente e data da movimentação. A descrição é opcional. Sem categorias, a tela orienta criar a primeira em **Categorias** e impede a gravação. **Atualizar categorias e data** recarrega essas referências sem apagar o formulário.
+Open **Lançamentos** in the navigation or the [local transaction form](http://127.0.0.1:4200/#transactions). Select **Entrada** (income) or **Saída** (expense), then enter a positive amount in Brazilian reais, an existing category, and the movement date. Description is optional. If there are no categories, the form directs you to create one in **Categorias** and prevents submission. **Atualizar categorias e data** refreshes those references without clearing the form.
 
-Digite o valor sem separador de milhar: `1000,00`, `80,00` ou `0,10`. Ponto decimal também é aceito, como `80.00`. Zero, negativos, letras e mais de duas casas são rejeitados, sem arredondamento. A data deve existir no calendário e ser até o dia atual no fuso da aplicação, inicialmente `America/Sao_Paulo`. A interface consulta essa referência no backend antes de enviar o cadastro e indica os erros por campo. Após falha, os campos permanecem preenchidos.
+Enter amounts without thousands separators: `1000,00`, `80,00`, or `0,10`. A decimal point is also accepted, as in `80.00`. Zero, negative values, letters, and more than two decimal places are rejected without rounding. The date must be a valid calendar day on or before today in the application time zone, initially `America/Sao_Paulo`. The interface refreshes that reference from the backend before submission and displays field errors. Failed submissions preserve the entered values.
 
-`GET /api/transactions/context` retorna `today` (`AAAA-MM-DD`) e `timeZone`. `POST /api/transactions` recebe:
+`GET /api/transactions/context` returns `today` (`YYYY-MM-DD`) and `timeZone`. `POST /api/transactions` requires an `Idempotency-Key` header containing a UUID and accepts:
 
 ```json
 {
@@ -52,36 +52,45 @@ Digite o valor sem separador de milhar: `1000,00`, `80,00` ou `0,10`. Ponto deci
   "amount": "80.00",
   "categoryId": 1,
   "movementDate": "2026-11-10",
-  "description": "Compras da semana"
+  "description": "Weekly groceries"
 }
 ```
 
-Use o identificador real de uma categoria. Os tipos são `INCOME` e `EXPENSE`. Na API, `amount` deve ser uma **string decimal com ponto**, preservada como `BigDecimal` no Java e `numeric` no PostgreSQL; números JSON e vírgulas são rejeitados nesse contrato para evitar conversões com perda de precisão. A resposta HTTP 201 inclui o identificador e os campos persistidos, mantendo o valor em string. Campos inválidos retornam HTTP 400 com `message` e `fields`; indisponibilidade do banco retorna HTTP 503 sem confirmar a gravação. A migração V3 adiciona a tabela de lançamentos ao volume existente.
+Use an actual category identifier. Supported types are `INCOME` and `EXPENSE`. The API requires `amount` as a **decimal string with a point**, preserved as Java `BigDecimal` and PostgreSQL `numeric`. JSON numbers and comma decimals are rejected by this contract to avoid precision loss. HTTP 201 includes the identifier and persisted fields, with the amount remaining a string. Invalid fields return HTTP 400 with `message` and `fields`. Database unavailability returns HTTP 503 without confirming a save. Migration V3 adds transactions; V4 adds a unique request identity while preserving existing records.
 
-O botão fica indisponível durante o envio. A identidade de solicitações e a recuperação segura de respostas perdidas serão implementadas em F1-05; nesta etapa, repetir um cadastro após perder a resposta pode criar outro registro. Listagem, filtros, edição, exclusão e relatórios pertencem às etapas seguintes.
+The submit button is disabled while a request is in progress. Each new transaction request receives a UUID. Reusing the same identity with equivalent valid data returns HTTP 201 with the same transaction, including concurrent submissions and retries after service restarts. Reusing an identity with different valid data returns HTTP 409 without modifying the original. Comparison follows the same normalization as creation: exact decimal amount and description with leading/trailing whitespace removed. A new identity allows a separate expense with identical data. Missing or malformed identities return HTTP 400.
 
-## Verificações
+If a response is lost or takes longer than 15 seconds, the form preserves the attempt and offers **Confirmar lançamento pendente** (confirm pending transaction). This resends the original data and identity without duplicating the record. Fields stay locked until confirmation or definitive rejection. The attempt is saved in the browser tab's session storage before submission; reloading the page or navigating between sections in that tab preserves recovery. The browser must allow session storage. Closing the tab or clearing its session ends automatic recovery, so confirm pending attempts before closing. After success, a new form receives a new identity. API request identities remain in PostgreSQL independently of the browser tab.
+
+Transaction listing, filters, editing, deletion, and reports belong to later stages.
+
+## Verification
 
 ```bash
-# Interface: Node.js compatível e npm, sem contêineres.
+# Frontend: a compatible Node.js version and npm; no containers required.
 cd frontend
 npx --yes npm@11.21.3 ci
 npm test
 npm run build
 cd ..
 
-# Integração real: cria e remove um projeto Docker isolado com dados fictícios.
+# Integration: each script creates and removes an isolated Docker project with fictitious data.
 python3 scripts/verify_environment.py
 python3 scripts/verify_categories.py
 python3 scripts/verify_transactions.py
+python3 scripts/verify_idempotency.py
 ```
 
-A verificação do ambiente cobre inicialização do zero, conexão, migrações Flyway V1/V2/V3, API direta e via interface, portas, persistência após reinício e recriação, indisponibilidade e recuperação do banco. A verificação de categorias cobre criação, listagem, renomeação com a mesma identidade, validação pela API e recuperação de falhas com PostgreSQL real. A de lançamentos cobre entrada de R$ 1.000,00 e saída de R$ 80,00, mensagens por campo, rejeições sem gravação parcial, decimais exatos, reinício, recriação e falha/recuperação. Os testes Java de valores e calendário rodam na compilação do backend pelo Docker, incluindo a virada do dia em UTC ainda pertencente ao dia anterior em São Paulo. Cada script remove apenas seu próprio projeto Compose e volume descartável. O resultado verificado fica em [STATUS](docs/STATUS.md) e no [relatório F1-04](docs/tests/F1-04.md); as limitações estão em [ERRORS](docs/ERRORS.md).
+The environment checks cover clean initialization, connectivity, Flyway V1/V2/V3/V4, direct and proxied API access, local-only ports, persistence after restart/recreation, and database failure/recovery. Category checks cover creation, listing, renaming with a stable identity, API validation, and failure recovery with real PostgreSQL. Transaction checks cover income of R$ 1,000.00 and an expense of R$ 80.00, field errors, rejection without partial writes, exact decimals, restart/recreation, and failure/recovery. Java tests run during the Docker backend build, including a UTC date rollover that still belongs to the previous day in São Paulo.
 
-A limpeza conserva as imagens de compilação, inclusive as compartilhadas com o ambiente principal. A [revisão de segurança antes da conexão ao GitHub](docs/tests/F1-02-security.md) registra as análises de dependências, segredos, imagens e endpoints locais.
+F1-05 checks cover concurrent requests with the same key, conflicts for each field, identical data with a new identity, an HTTP response discarded after persistence, migration with existing records, and recovery after failures/restarts/recreation. Each script removes only its own Compose project and disposable volume, preserving build images shared with the main environment.
 
-## Versionamento e decisões
+Each local test suite has a dedicated directory: `docs/tests/<test-name>/`, such as `docs/tests/F1-05/report.md` and `docs/tests/F1-05/evidence.json`. Scripts create their evidence directory if needed. Results are recorded in the local [STATUS](docs/STATUS.md) and [F1-05 report](docs/tests/F1-05/report.md); known limitations are in [ERRORS](docs/ERRORS.md). The local [security review](docs/tests/F1-02-security/report.md) records dependency, secret, image, and local endpoint checks.
 
-O código pode ser enviado ao GitHub após a aprovação dos testes pelo responsável, conforme a orientação de 04/12/2026. A aplicação, os dados e os arquivos pessoais continuam locais. `.env`, dependências, artefatos compilados e dados de execução ficam fora do Git.
+## Version control and project conventions
 
-As versões diretas estão no `pom.xml` e no `package.json`, com lockfile npm. Referências: [compatibilidade do Spring Boot](https://docs.spring.io/spring-boot/system-requirements.html), [compatibilidade do Angular](https://angular.dev/reference/versions), [publicação de portas Docker](https://docs.docker.com/engine/network/port-publishing/) e [persistência no PostgreSQL 18](https://docs.docker.com/guides/postgresql/immediate-setup-and-data-persistence/).
+Commit messages and this README must be written in English. Use a descriptive commit subject that explains the change, such as `feat: prevent duplicate transaction submissions (F1-05)`. Keep each test suite's report and evidence together under `docs/tests/<test-name>/`.
+
+Code may be pushed to GitHub after the project owner approves each stage's tests, as instructed on December 4, 2026. The application, database, financial data, and personal files remain local. `.env`, credentials, dependencies, build outputs, runtime data, and `docs/` are excluded from Git. Publishing source code does not authorize deploying or exposing the services.
+
+Direct dependency versions are declared in `pom.xml` and `package.json`, with an npm lockfile. References: [Spring Boot compatibility](https://docs.spring.io/spring-boot/system-requirements.html), [Angular compatibility](https://angular.dev/reference/versions), [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/), and [PostgreSQL 18 persistence](https://docs.docker.com/guides/postgresql/immediate-setup-and-data-persistence/).

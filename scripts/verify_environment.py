@@ -95,9 +95,9 @@ def main():
             check(stylesheet is not None and 'media="print"' not in stylesheet.group(0)
                   and request(f"http://127.0.0.1:{frontend_port}/{stylesheet.group(1)}")[0] == 200,
                   "Estilos carregam diretamente sem script inline bloqueado pela política de segurança")
-            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3"
+            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4"
                   and sql("SELECT count(*) FROM information_schema.schemata WHERE schema_name='finance'") == "1",
-                  "Migrações V1/V2/V3 aplicadas uma vez e schema financeiro criado")
+                  "Migrações V1/V2/V3/V4 aplicadas uma vez e schema financeiro criado")
 
             for service in ("frontend", "backend", "database"):
                 container_id = run("ps", "-q", service)
