@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+target/
+.angular/
+coverage/
+__pycache__/
+*.log
+docs/

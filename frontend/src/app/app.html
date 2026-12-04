@@ -1,0 +1,48 @@
+<a class="skip-link" href="#main">Pular para o conteúdo</a>
+<div class="shell">
+  <aside class="sidebar" aria-label="Navegação principal">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">FC</span><div><strong>Financial Control</strong><small>Finanças &amp; documentos</small></div></div>
+    <nav aria-label="Seções">
+      <a href="/" aria-current="page">Visão geral</a>
+      <span aria-disabled="true">Lançamentos <small>Em breve</small></span>
+      <span aria-disabled="true">Categorias <small>Em breve</small></span>
+      <span aria-disabled="true">Comprovantes <small>Em breve</small></span>
+    </nav>
+    <div class="local-note"><span class="local-dot" aria-hidden="true"></span>Uso individual neste computador</div>
+  </aside>
+
+  <div class="workspace">
+    <header class="topbar"><span>Seu espaço financeiro</span><span class="local-badge">Ambiente local</span></header>
+    <main id="main">
+      <div class="page-heading"><h1>Controle financeiro</h1><p>Um lugar para organizar suas entradas, saídas e comprovantes.</p></div>
+      <section class="connection-panel" aria-labelledby="connection-title">
+        <div class="connection-symbol" [class.unavailable]="connection() === 'unavailable'" aria-hidden="true">
+          {{ connection() === 'ready' ? '✓' : connection() === 'checking' ? '…' : '!' }}
+        </div>
+        <div class="connection-copy" role="status" aria-live="polite" aria-atomic="true">
+          @switch (connection()) {
+            @case ('checking') {
+              <h2 id="connection-title">Verificando conexão</h2>
+              <p>Aguarde enquanto verificamos a disponibilidade do seu ambiente.</p>
+            }
+            @case ('ready') {
+              <h2 id="connection-title">Tudo pronto para começar</h2>
+              <p>A conexão com seus dados está disponível. As funções de cadastro serão liberadas nas próximas etapas.</p>
+            }
+            @case ('unavailable') {
+              <h2 id="connection-title">Conexão indisponível</h2>
+              <p>Confira se os serviços locais estão em execução e tente verificar novamente.</p>
+            }
+          }
+        </div>
+        <button type="button" (click)="checkConnection()" [disabled]="connection() === 'checking'">Verificar conexão</button>
+      </section>
+      <section class="welcome" aria-labelledby="welcome-title">
+        <div><h2 id="welcome-title">Suas finanças, com clareza.</h2><p>Este é o começo do seu controle financeiro. Em breve, você poderá criar sua primeira categoria e organizar cada movimentação.</p></div>
+        <div class="ledger-illustration" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+      </section>
+      <footer>Seus dados permanecem neste computador.</footer>
+    </main>
+  </div>
+</div>
+
