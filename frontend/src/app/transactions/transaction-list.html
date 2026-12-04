@@ -1,8 +1,13 @@
 <section class="ledger-panel" aria-labelledby="ledger-title" [attr.aria-busy]="loading()">
   <div class="transaction-heading">
-    <div><h2 id="ledger-title">Extrato financeiro</h2><p>Combine os filtros ou deixe-os em branco para consultar todos os lançamentos.</p></div>
+    <div><h2 id="ledger-title" tabindex="-1">Extrato financeiro</h2><p>Combine os filtros ou deixe-os em branco para consultar todos os lançamentos.</p></div>
     <button type="button" (click)="load()" [disabled]="loading()">Atualizar extrato</button>
   </div>
+  @if (selected(); as selection) {
+    <app-transaction-editor [transaction]="selection.transaction" [mode]="selection.mode"
+      (completed)="complete()" (cancelled)="closeEditor()" />
+  }
+  <p class="transaction-confirmation" role="status" aria-live="polite">{{ confirmation() }}</p>
   <form (submit)="apply($event)" novalidate>
     <fieldset class="ledger-filters" [disabled]="loading()">
       <legend class="visually-hidden">Filtros do extrato</legend>
@@ -55,7 +60,7 @@
     <div class="ledger-table-scroll" role="region" aria-label="Lançamentos encontrados" tabindex="0">
       <table class="ledger-table">
         <caption class="visually-hidden">Lançamentos por data da movimentação, do mais recente ao mais antigo.</caption>
-        <thead><tr><th scope="col">Data</th><th scope="col">Descrição</th><th scope="col">Categoria</th><th scope="col">Tipo</th><th scope="col" class="ledger-amount">Valor</th></tr></thead>
+        <thead><tr><th scope="col">Data</th><th scope="col">Descrição</th><th scope="col">Categoria</th><th scope="col">Tipo</th><th scope="col" class="ledger-amount">Valor</th><th scope="col">Ações</th></tr></thead>
         <tbody>
           @for (transaction of transactions(); track transaction.id) {
             <tr>
@@ -64,6 +69,10 @@
               <td class="ledger-category">{{ transaction.categoryName }}</td>
               <td><span class="ledger-type" [class.ledger-income]="transaction.type === 'INCOME'">{{ transaction.type === 'INCOME' ? 'Entrada' : 'Saída' }}</span></td>
               <td class="ledger-amount">{{ formatAmount(transaction.amount) }}</td>
+              <td><div class="ledger-row-actions">
+                <button type="button" [id]="'transaction-edit-' + transaction.id" [attr.aria-label]="'Editar lançamento ' + transaction.id" (click)="open(transaction, 'edit')" [disabled]="!!selected()">Editar</button>
+                <button type="button" [id]="'transaction-delete-' + transaction.id" [attr.aria-label]="'Excluir lançamento ' + transaction.id" (click)="open(transaction, 'delete')" [disabled]="!!selected()">Excluir</button>
+              </div></td>
             </tr>
           }
         </tbody>

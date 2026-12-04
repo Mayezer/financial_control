@@ -1,6 +1,6 @@
 # Financial Control
 
-A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), income/expense recording with duplicate submission protection (F1-04/F1-05), and transaction listing with combined filters (F1-06) are implemented. Editing, deletion, and reports are planned in the [FSD](docs/FSD.md). Planning documents and test reports under `docs/` remain local and are excluded from Git.
+A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), income/expense recording with duplicate submission protection (F1-04/F1-05), transaction listing with combined filters (F1-06), and transaction editing/deletion (F1-07) are implemented. Monthly and category reports are planned in the [FSD](docs/FSD.md). Planning documents and test reports under `docs/` remain local and are excluded from Git.
 
 ## Setup and execution
 
@@ -56,11 +56,11 @@ Enter amounts without thousands separators: `1000,00`, `80,00`, or `0,10`. A dec
 }
 ```
 
-Use an actual category identifier. Supported types are `INCOME` and `EXPENSE`. The API requires `amount` as a **decimal string with a point**, preserved as Java `BigDecimal` and PostgreSQL `numeric`. JSON numbers and comma decimals are rejected by this contract to avoid precision loss. HTTP 201 includes the identifier and persisted fields, with the amount remaining a string. Invalid fields return HTTP 400 with `message` and `fields`. Database unavailability returns HTTP 503 without confirming a save. Migration V3 adds transactions; V4 adds a unique request identity while preserving existing records.
+Use an actual category identifier. Supported types are `INCOME` and `EXPENSE`. The API requires `amount` as a **decimal string with a point**, preserved as Java `BigDecimal` and PostgreSQL `numeric`. JSON numbers and comma decimals are rejected by this contract to avoid precision loss. HTTP 201 includes the identifier and persisted fields, with the amount remaining a string. Invalid fields return HTTP 400 with `message` and `fields`. Database unavailability returns HTTP 503 without confirming a save. Migration V3 adds transactions; V4 adds a unique request identity; V5 preserves original creation receipts independently of subsequent edits and deletions, including existing records.
 
 The submit button is disabled while a request is in progress. Each new transaction request receives a UUID. Reusing the same identity with equivalent valid data returns HTTP 201 with the same transaction, including concurrent submissions and retries after service restarts. Reusing an identity with different valid data returns HTTP 409 without modifying the original. Comparison follows the same normalization as creation: exact decimal amount and description with leading/trailing whitespace removed. A new identity allows a separate expense with identical data. Missing or malformed identities return HTTP 400.
 
-If a response is lost or takes longer than 15 seconds, the form preserves the attempt and offers **Confirmar lançamento pendente** (confirm pending transaction). This resends the original data and identity without duplicating the record. Fields stay locked until confirmation or definitive rejection. The attempt is saved in the browser tab's session storage before submission; reloading the page or navigating between sections in that tab preserves recovery. The browser must allow session storage. Closing the tab or clearing its session ends automatic recovery, so confirm pending attempts before closing. After success, a new form receives a new identity. API request identities remain in PostgreSQL independently of the browser tab.
+If a response is lost or takes longer than 15 seconds, the form preserves the attempt and offers **Confirmar lançamento pendente** (confirm pending transaction). This resends the original data and identity without duplicating the record. Fields stay locked until confirmation or definitive rejection. The attempt is saved in the browser tab's session storage before submission; reloading the page or navigating between sections in that tab preserves recovery. The browser must allow session storage. Closing the tab or clearing its session ends automatic recovery, so confirm pending attempts before closing. After success, a new form receives a new identity. API request identities remain in PostgreSQL independently of the browser tab. Original creation receipts survive editing and deletion: replaying an old request returns its original HTTP 201 result without reverting an edit or recreating a deleted transaction. The ledger shows the current state. The receipt retains the original fields for duplicate protection; deleting a transaction removes it from the active ledger.
 
 ## Browsing and filtering transactions
 
@@ -74,7 +74,17 @@ Combine any of **Mês** (month), **Ano** (year), **Tipo** (type), and **Categori
 GET /api/transactions?month=11&year=2026&type=EXPENSE&categoryId=1
 ```
 
-Amounts remain decimal strings and dates remain `YYYY-MM-DD`, without timezone conversion. Listing reuses the existing schema and migrations. Editing, deletion, and reports belong to later stages.
+Amounts remain decimal strings and dates remain `YYYY-MM-DD`, without timezone conversion. Listing reuses the existing schema and migrations. Editing and deletion are available through the row actions described below. Reports belong to later stages.
+
+## Editing and deleting transactions
+
+In **Extrato financeiro**, choose **Editar** on the required row. The editor opens with the current type, exact amount, category, movement date, and description. Correct the fields and select **Salvar alterações**. Amounts accept a comma or point without thousands separators, as in the creation form. The editor and backend reapply the creation rules, including an existing category, a positive exact amount with at most two decimal places, and a valid date up to today in the application time zone. The calendar is refreshed before saving. **Cancelar edição** discards the draft without changing the record.
+
+Choose **Excluir** and then **Confirmar exclusão** to remove a transaction permanently from the active ledger. **Cancelar exclusão** leaves it unchanged. Save/delete controls prevent repeated clicks while a request is pending. The ledger refreshes only after confirmation and keeps the last applied filters; moving a transaction to another month or category can remove it from that filtered view. Unsaved filter changes stay in the controls until applied.
+
+Failures preserve the edit fields and do not display a success message or optimistically replace/remove a ledger row. A database failure before commit rolls the operation back entirely. If a response is lost, the server may already have committed: cancel and refresh the ledger to check the current state before another attempt. Edit drafts are kept while the editor is open; navigation or reload discards them. This differs from the creation form's session recovery.
+
+`PUT /api/transactions/{id}` accepts the same body as creation, without an `Idempotency-Key`, and returns HTTP 200 with the updated transaction and the same identifier. `DELETE /api/transactions/{id}` returns HTTP 204 without a body. Invalid fields or malformed identifiers return HTTP 400; an absent or previously deleted transaction returns HTTP 404. Database failures return HTTP 503. Each update/delete is one atomic SQL statement; creation reserves its identity and stores its result in one database transaction. An old creation request cannot restore an edited or deleted record; a new request identity can create a separate transaction.
 
 ## Verification
 
@@ -92,15 +102,18 @@ python3 scripts/verify_categories.py
 python3 scripts/verify_transactions.py
 python3 scripts/verify_idempotency.py
 python3 scripts/verify_transaction_listing.py
+python3 scripts/verify_transaction_mutations.py
 ```
 
-The environment checks cover clean initialization, connectivity, Flyway V1/V2/V3/V4, direct and proxied API access, local-only ports, persistence after restart/recreation, and database failure/recovery. Category checks cover creation, listing, renaming with a stable identity, API validation, and failure recovery with real PostgreSQL. Transaction checks cover income of R$ 1,000.00 and an expense of R$ 80.00, field errors, rejection without partial writes, exact decimals, restart/recreation, and failure/recovery. Java tests run during the Docker backend build, including a UTC date rollover that still belongs to the previous day in São Paulo.
+The environment checks cover clean initialization, connectivity, Flyway V1/V2/V3/V4/V5, direct and proxied API access, local-only ports, persistence after restart/recreation, and database failure/recovery. Category checks cover creation, listing, renaming with a stable identity, API validation, and failure recovery with real PostgreSQL. Transaction checks cover income of R$ 1,000.00 and an expense of R$ 80.00, field errors, rejection without partial writes, exact decimals, restart/recreation, and failure/recovery. Java tests run during the Docker backend build, including a UTC date rollover that still belongs to the previous day in São Paulo.
 
 F1-05 checks cover concurrent requests with the same key, conflicts for each field, identical data with a new identity, an HTTP response discarded after persistence, migration with existing records, and recovery after failures/restarts/recreation. Each script removes only its own Compose project and disposable volume, preserving build images shared with the main environment.
 
 F1-06 checks cover all combinations of month, year, type, and category using fictitious records from multiple years, month/year boundaries, same-day ordering, leap day, exact decimals, empty results, malformed filters, historical category renaming, local port restrictions, restart, and database failure/recovery. Angular tests also check filter application/clearing, safe text rendering, distinct loading/empty/error states, and automatic refresh after a confirmed creation while retaining applied filters.
 
-Each local test suite has a dedicated directory: `docs/tests/<test-name>/`, such as `docs/tests/F1-05/report.md` and `docs/tests/F1-05/evidence.json`. Scripts create their evidence directory if needed. Results are recorded in the local [STATUS](docs/STATUS.md) and [F1-06 report](docs/tests/F1-06/report.md); known limitations are in [ERRORS](docs/ERRORS.md). The local [security review](docs/tests/F1-02-security/report.md) records dependency, secret, image, and local endpoint checks.
+F1-07 checks cover editing every field with exact decimals and a stable identifier, movement between filtered periods/categories, backend validation, missing records, populated V5 migration, and deletion. Real PostgreSQL triggers inject failures after update/delete but before commit to prove that the entire previous record remains available. The suite also checks creation rollback, database outage/recovery, restart/recreation, legacy entries, and original creation replays after edits/deletion. Angular tests cover editor prefilling, validation, cancellation, confirmation, repeated clicks, errors, and refreshing the ledger with the applied filters.
+
+Each local test suite has a dedicated directory: `docs/tests/<test-name>/`, such as `docs/tests/F1-05/report.md` and `docs/tests/F1-05/evidence.json`. Scripts create their evidence directory if needed. Results are recorded in the local [STATUS](docs/STATUS.md) and [F1-07 report](docs/tests/F1-07/report.md); known limitations are in [ERRORS](docs/ERRORS.md). The local [security review](docs/tests/F1-02-security/report.md) records dependency, secret, image, and local endpoint checks.
 
 ## Version control and project conventions
 

@@ -56,8 +56,8 @@ def main():
             run("up", "--build", "-d", "--wait", "--wait-timeout", "180")
             check(request(direct) == (200, []), "Banco novo inicia sem categorias pela API direta")
             check(request(proxy) == (200, []), "Lista para seleção de lançamentos disponível pelo proxy da interface")
-            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4",
-                  "Flyway aplica V1, V2, V3 e V4 uma vez em banco vazio")
+            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5",
+                  "Flyway aplica V1, V2, V3, V4 e V5 uma vez em banco vazio")
 
             status, created = request(proxy, "POST", payload={"name": "  Alimentação  "})
             check(status == 201 and isinstance(created["id"], int) and created["name"] == "Alimentação",

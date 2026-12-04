@@ -1,0 +1,68 @@
+<section class="transaction-editor" aria-labelledby="editor-title" [attr.aria-busy]="saving()">
+  <h3 id="editor-title" tabindex="-1">{{ mode() === 'edit' ? 'Editar lançamento' : 'Excluir lançamento' }} #{{ transaction().id }}</h3>
+  @if (mode() === 'delete') {
+    <p>Confirma a exclusão de {{ transaction().description || 'Sem descrição' }}, no valor de {{ formatAmount(transaction().amount) }}? Esta ação é permanente.</p>
+    <div class="ledger-row-actions">
+      <button type="button" (click)="cancelled.emit()" [disabled]="saving()">Cancelar exclusão</button>
+      <button type="button" class="danger-button" (click)="delete()" [disabled]="saving()">{{ saving() ? 'Excluindo…' : 'Confirmar exclusão' }}</button>
+    </div>
+  } @else {
+    <p>Corrija os campos e salve para confirmar a alteração.</p>
+    @if (loading()) { <p role="status">Carregando categorias e data atual…</p> }
+    @if (loadError()) {
+      <p class="field-error" role="alert">Não foi possível preparar a edição. Seus campos foram mantidos.</p>
+      <button type="button" (click)="load()">Tentar novamente</button>
+    }
+  <form (submit)="save($event)" novalidate [attr.aria-busy]="saving()">
+    <fieldset class="transaction-fields" [disabled]="loading() || loadError() || saving()">
+      <legend class="visually-hidden">Dados do lançamento</legend>
+      <div class="transaction-field">
+        <label for="edit-type">Tipo</label>
+        <select #type id="edit-type" name="type" required [value]="form().type" (change)="change('type', type.value)"
+          [attr.aria-invalid]="errors().type ? 'true' : null" [attr.aria-describedby]="errors().type ? 'edit-type-error' : null">
+          <option value="">Selecione o tipo</option><option value="INCOME">Entrada</option><option value="EXPENSE">Saída</option>
+        </select>
+        @if (errors().type) { <p id="edit-type-error" class="field-error" role="alert">{{ errors().type }}</p> }
+      </div>
+      <div class="transaction-field">
+        <label for="edit-amount">Valor (R$)</label>
+        <input #amount id="edit-amount" name="amount" type="text" inputmode="decimal" required autocomplete="off"
+          placeholder="Ex.: 1000,00" [value]="form().amount" (input)="change('amount', amount.value)"
+          [attr.aria-invalid]="errors().amount ? 'true' : null"
+          [attr.aria-describedby]="errors().amount ? 'edit-amount-hint edit-amount-error' : 'edit-amount-hint'">
+        <p id="edit-amount-hint" class="field-hint">Valor positivo, sem separador de milhar, com até duas casas decimais.</p>
+        @if (errors().amount) { <p id="edit-amount-error" class="field-error" role="alert">{{ errors().amount }}</p> }
+      </div>
+      <div class="transaction-field">
+        <label for="edit-category">Categoria</label>
+        <select #category id="edit-category" name="categoryId" required [value]="form().categoryId" (change)="change('categoryId', category.value)"
+          [attr.aria-invalid]="errors().categoryId ? 'true' : null" [attr.aria-describedby]="errors().categoryId ? 'edit-category-error' : null">
+          <option value="">Selecione uma categoria</option>
+          @for (category of categories(); track category.id) { <option [value]="category.id" [selected]="form().categoryId === category.id.toString()">{{ category.name }}</option> }
+        </select>
+        @if (errors().categoryId) { <p id="edit-category-error" class="field-error" role="alert">{{ errors().categoryId }}</p> }
+      </div>
+      <div class="transaction-field">
+        <label for="edit-date">Data da movimentação</label>
+        <input #date id="edit-date" name="movementDate" type="date" required min="0001-01-01" [max]="context()?.today ?? ''"
+          [value]="form().movementDate" (input)="change('movementDate', date.value)"
+          [attr.aria-invalid]="errors().movementDate ? 'true' : null"
+          [attr.aria-describedby]="errors().movementDate ? 'edit-date-hint edit-date-error' : 'edit-date-hint'">
+        <p id="edit-date-hint" class="field-hint">Até o dia atual em {{ context()?.timeZone ?? '…' }}.</p>
+        @if (errors().movementDate) { <p id="edit-date-error" class="field-error" role="alert">{{ errors().movementDate }}</p> }
+      </div>
+      <div class="transaction-field transaction-description">
+        <label for="edit-description">Descrição <span>(opcional)</span></label>
+        <textarea #description id="edit-description" name="description" rows="3" [value]="form().description"
+          (input)="change('description', description.value)" placeholder="Ex.: Compras da semana"
+          [attr.aria-invalid]="errors().description ? 'true' : null" [attr.aria-describedby]="errors().description ? 'edit-description-error' : null"></textarea>
+        @if (errors().description) { <p id="edit-description-error" class="field-error" role="alert">{{ errors().description }}</p> }
+      </div>
+      <div class="transaction-actions"><button type="button" (click)="cancelled.emit()">Cancelar edição</button><button class="primary-button" type="submit">{{ saving() ? 'Salvando…' : 'Salvar alterações' }}</button></div>
+    </fieldset>
+  </form>
+
+    @if (loading() || loadError()) { <button type="button" (click)="cancelled.emit()">Cancelar edição</button> }
+  }
+  @if (saveError()) { <p class="field-error" role="alert">{{ saveError() }}</p> }
+</section>

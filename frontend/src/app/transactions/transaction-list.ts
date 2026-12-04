@@ -1,22 +1,27 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, Injector, afterNextRender, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, Subscription } from 'rxjs';
 import { Category, CategoryService } from '../categories/category.service';
 import { ListedTransaction, TransactionFilters, TransactionService } from './transaction.service';
+import { TransactionEditor } from './transaction-editor';
 import { formatAmount } from './transaction-values';
 
 const EMPTY_FILTERS: TransactionFilters = { month: '', year: '', type: '', categoryId: '' };
 
 @Component({
   selector: 'app-transaction-list',
+  imports: [TransactionEditor],
   templateUrl: './transaction-list.html',
 })
 export class TransactionList {
   private readonly service = inject(TransactionService);
   private readonly categoryService = inject(CategoryService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   private request?: Subscription;
   private appliedFilters = { ...EMPTY_FILTERS };
+  readonly selected = signal<{ transaction: ListedTransaction; mode: 'edit' | 'delete' } | null>(null);
+  readonly confirmation = signal('');
   readonly filters = signal({ ...EMPTY_FILTERS });
   readonly categories = signal<Category[]>([]);
   readonly transactions = signal<ListedTransaction[]>([]);
@@ -72,6 +77,27 @@ export class TransactionList {
         this.loadError.set(true);
       },
     });
+  }
+
+  open(transaction: ListedTransaction, mode: 'edit' | 'delete'): void {
+    this.confirmation.set('');
+    this.selected.set({ transaction, mode });
+  }
+
+  closeEditor(): void {
+    const selected = this.selected();
+    this.selected.set(null);
+    if (selected) {
+      afterNextRender(() => document.getElementById(`transaction-${selected.mode}-${selected.transaction.id}`)?.focus(),
+        { injector: this.injector });
+    }
+  }
+
+  complete(): void {
+    this.confirmation.set(this.selected()?.mode === 'delete' ? 'Lançamento excluído.' : 'Lançamento atualizado.');
+    this.selected.set(null);
+    this.load();
+    document.getElementById('ledger-title')?.focus();
   }
 
   formatDate(value: string): string {

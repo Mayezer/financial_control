@@ -56,8 +56,8 @@ def main():
         try:
             print("Compilando e subindo F1-04 em ambiente isolado…", flush=True)
             run("up", "--build", "-d", "--wait", "--wait-timeout", "180")
-            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4",
-                  "Flyway aplica V1, V2, V3 e V4 em banco vazio")
+            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5",
+                  "Flyway aplica V1, V2, V3, V4 e V5 em banco vazio")
             check(sql("SELECT count(*) FROM finance.transactions") == "0" and request(proxy, path="/categories") == (200, []),
                   "Banco começa sem lançamentos ou categorias pré-cadastradas")
             status, context = request(direct)

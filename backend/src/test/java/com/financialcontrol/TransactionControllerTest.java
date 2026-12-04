@@ -42,6 +42,7 @@ class TransactionControllerTest {
         var response = controller.create(new TransactionInput("EXPENSE", amount, 7, "2026-12-04", null), KEY);
         assertEquals(400, response.getStatusCode().value());
         assertEquals(true, ((ApiError) response.getBody()).fields().containsKey("amount"));
+        assertEquals(400, controller.update(1, new TransactionInput("EXPENSE", amount, 7, "2026-12-04", null)).getStatusCode().value());
         verifyNoInteractions(jdbc);
     }
 
@@ -51,6 +52,7 @@ class TransactionControllerTest {
         var response = controller.create(new TransactionInput("INCOME", "1000.00", 7, date, ""), KEY);
         assertEquals(400, response.getStatusCode().value());
         assertEquals(true, ((ApiError) response.getBody()).fields().containsKey("movementDate"));
+        assertEquals(400, controller.update(1, new TransactionInput("INCOME", "1000.00", 7, date, "")).getStatusCode().value());
         verifyNoInteractions(jdbc);
     }
 
@@ -84,12 +86,13 @@ class TransactionControllerTest {
     @Test
     void bindsExactMoneyAndCalendarDateAndAcceptsToday() {
         var saved = new Transaction(1, "INCOME", "9007199254740993.01", 7, LocalDate.of(2026, 12, 4), "");
+        doReturn(1).when(jdbc).update(anyString(), any(Object[].class));
         doReturn(List.of(saved)).when(jdbc).query(anyString(), any(RowMapper.class), any(Object[].class));
         var response = controller.create(new TransactionInput("INCOME", "9007199254740993.01", 7, "2026-12-04", null), KEY);
         assertEquals(201, response.getStatusCode().value());
         assertEquals(saved, response.getBody());
         verify(jdbc).query(anyString(), any(RowMapper.class), eq("INCOME"), eq(new BigDecimal("9007199254740993.01")),
-                eq(Date.valueOf("2026-12-04")), eq(""), eq(UUID.fromString(KEY)), eq(7L));
+                eq(7L), eq(Date.valueOf("2026-12-04")), eq(""), eq(UUID.fromString(KEY)));
     }
 
     @ParameterizedTest
@@ -104,7 +107,7 @@ class TransactionControllerTest {
     @Test
     void replaysTheConfirmedTransactionWithNormalizedData() {
         var saved = new Transaction(1, "EXPENSE", "80.00", 7, LocalDate.of(2026, 12, 4), "Compras");
-        doReturn(List.of(), List.of(saved)).when(jdbc).query(anyString(), any(RowMapper.class), any(Object[].class));
+        doReturn(List.of(saved)).when(jdbc).query(anyString(), any(RowMapper.class), any(Object[].class));
         var response = controller.create(new TransactionInput("EXPENSE", "80", 7, "2026-12-04", "  Compras  "), KEY);
         assertEquals(201, response.getStatusCode().value());
         assertEquals(saved, response.getBody());
@@ -113,7 +116,7 @@ class TransactionControllerTest {
     @Test
     void conflictsWhenARequestIdentityWasUsedForOtherData() {
         var saved = new Transaction(1, "EXPENSE", "80.00", 7, LocalDate.of(2026, 12, 4), "");
-        doReturn(List.of(), List.of(saved)).when(jdbc).query(anyString(), any(RowMapper.class), any(Object[].class));
+        doReturn(List.of(saved)).when(jdbc).query(anyString(), any(RowMapper.class), any(Object[].class));
         var response = controller.create(new TransactionInput("EXPENSE", "81.00", 7, "2026-12-04", ""), KEY);
         assertEquals(409, response.getStatusCode().value());
     }
@@ -125,4 +128,35 @@ class TransactionControllerTest {
         assertEquals(400, response.getStatusCode().value());
         assertEquals(true, ((ApiError) response.getBody()).fields().containsKey("categoryId"));
     }
+
+    @Test
+    void updatesAllFieldsWithExactValuesInOneStatement() {
+        var saved = new Transaction(1, "INCOME", "0.10", 8, LocalDate.of(2026, 12, 1), "Correção");
+        doReturn(List.of(saved)).when(jdbc).query(anyString(), any(RowMapper.class), any(Object[].class));
+        var response = controller.update(1, new TransactionInput("INCOME", "0.10", 8, "2026-12-01", "  Correção  "));
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals(saved, response.getBody());
+        verify(jdbc).query(anyString(), any(RowMapper.class), eq("INCOME"), eq(new BigDecimal("0.10")),
+                eq(Date.valueOf("2026-12-01")), eq("Correção"), eq(1L), eq(8L));
+    }
+
+    @Test
+    void distinguishesMissingTransactionsAndCategories() {
+        doReturn(List.of()).when(jdbc).query(anyString(), any(RowMapper.class), any(Object[].class));
+        var input = new TransactionInput("EXPENSE", "80.00", 999, "2026-12-04", "");
+        doReturn(0L).when(jdbc).queryForObject(anyString(), eq(Long.class), eq(1L));
+        assertEquals(404, controller.update(1, input).getStatusCode().value());
+        doReturn(1L).when(jdbc).queryForObject(anyString(), eq(Long.class), eq(1L));
+        var response = controller.update(1, input);
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals(true, ((ApiError) response.getBody()).fields().containsKey("categoryId"));
+    }
+
+    @Test
+    void confirmsDeletionOnlyWhenAnExistingRowWasRemoved() {
+        doReturn(1, 0).when(jdbc).update(anyString(), any(Object[].class));
+        assertEquals(204, controller.delete(1).getStatusCode().value());
+        assertEquals(404, controller.delete(1).getStatusCode().value());
+    }
+
 }

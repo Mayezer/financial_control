@@ -16,8 +16,13 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -95,6 +100,7 @@ public class TransactionController {
     }
 
     @PostMapping
+    @Transactional
     public ResponseEntity<?> create(@RequestBody TransactionInput input,
             @RequestHeader(value = "Idempotency-Key", required = false) String requestKey) {
         if (requestKey == null || !requestKey.matches("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) {
@@ -102,6 +108,70 @@ public class TransactionController {
                     "Envie uma identidade UUID no cabeçalho Idempotency-Key.", Map.of()));
         }
         var requestId = UUID.fromString(requestKey);
+        var value = validate(input);
+        if (!value.fields().isEmpty()) return invalid(value.fields());
+        // A identidade e o resultado original sobrevivem à edição e à exclusão do lançamento.
+        int claimed = jdbc.update("""
+                INSERT INTO finance.transaction_requests (request_id, type, amount, category_id, movement_date, description)
+                SELECT ?, ?, ?, id, ?, ? FROM finance.categories WHERE id = ?
+                ON CONFLICT (request_id) DO NOTHING
+                """, requestId, input.type(), value.amount(), Date.valueOf(value.movementDate()),
+                value.description(), value.categoryId());
+        if (claimed == 1) {
+            var saved = jdbc.query("""
+                    INSERT INTO finance.transactions (type, amount, category_id, movement_date, description, request_id)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    RETURNING id, type, amount, category_id, movement_date, description
+                    """, TransactionController::transaction, input.type(), value.amount(), value.categoryId(),
+                    Date.valueOf(value.movementDate()), value.description(), requestId).getFirst();
+            jdbc.update("UPDATE finance.transaction_requests SET id = ? WHERE request_id = ?", saved.id(), requestId);
+            return ResponseEntity.status(201).body(saved);
+        }
+
+        var previous = jdbc.query("""
+                SELECT id, type, amount, category_id, movement_date, description
+                FROM finance.transaction_requests WHERE request_id = ?
+                """, TransactionController::transaction, requestId);
+        if (previous.isEmpty()) return invalid(Map.of("categoryId", "Selecione uma categoria existente."));
+        var transaction = previous.getFirst();
+        if (!transaction.type().equals(input.type()) || new BigDecimal(transaction.amount()).compareTo(value.amount()) != 0
+                || transaction.categoryId() != value.categoryId() || !transaction.movementDate().equals(value.movementDate())
+                || !transaction.description().equals(value.description())) {
+            return ResponseEntity.status(409).body(new ApiError(
+                    "Esta solicitação já foi usada com outros dados. Nenhum novo lançamento foi criado.", Map.of()));
+        }
+        return ResponseEntity.status(201).body(transaction);
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<?> update(@PathVariable long id, @RequestBody TransactionInput input) {
+        var value = validate(input);
+        if (!value.fields().isEmpty()) return invalid(value.fields());
+        var saved = jdbc.query("""
+                UPDATE finance.transactions t SET type = ?, amount = ?, category_id = c.id,
+                    movement_date = ?, description = ?
+                FROM finance.categories c WHERE t.id = ? AND c.id = ?
+                RETURNING t.id, t.type, t.amount, t.category_id, t.movement_date, t.description
+                """, TransactionController::transaction, input.type(), value.amount(), Date.valueOf(value.movementDate()),
+                value.description(), id, value.categoryId());
+        if (!saved.isEmpty()) return ResponseEntity.ok(saved.getFirst());
+        if (jdbc.queryForObject("SELECT count(*) FROM finance.transactions WHERE id = ?", Long.class, id) == 0) {
+            return notFound();
+        }
+        return invalid(Map.of("categoryId", "Selecione uma categoria existente."));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<?> delete(@PathVariable long id) {
+        if (jdbc.update("DELETE FROM finance.transactions WHERE id = ?", id) == 0) return notFound();
+        return ResponseEntity.noContent().build();
+    }
+
+    private static ResponseEntity<ApiError> notFound() {
+        return ResponseEntity.status(404).body(new ApiError("Este lançamento não existe mais. Atualize o extrato.", Map.of()));
+    }
+
+    private ValidatedInput validate(TransactionInput input) {
         var fields = new LinkedHashMap<String, String>();
         if (!"INCOME".equals(input.type()) && !"EXPENSE".equals(input.type())) {
             fields.put("type", "Selecione Entrada ou Saída.");
@@ -134,32 +204,8 @@ public class TransactionController {
         if (input.description() != null && !(input.description() instanceof String)) {
             fields.put("description", "Informe uma descrição em texto ou deixe em branco.");
         }
-        if (!fields.isEmpty()) return invalid(fields);
-
-        var description = input.description() == null ? "" : ((String) input.description()).strip();
-        var saved = jdbc.query("""
-                INSERT INTO finance.transactions (type, amount, category_id, movement_date, description, request_id)
-                SELECT ?, ?, id, ?, ?, ? FROM finance.categories WHERE id = ?
-                ON CONFLICT (request_id) DO NOTHING
-                RETURNING id, type, amount, category_id, movement_date, description
-                """, TransactionController::transaction, input.type(), amount, Date.valueOf(movementDate),
-                description, requestId, categoryId);
-        if (!saved.isEmpty()) return ResponseEntity.status(201).body(saved.getFirst());
-
-        // Uma segunda consulta vê também o envio concorrente que acabou de confirmar a gravação.
-        var previous = jdbc.query("""
-                SELECT id, type, amount, category_id, movement_date, description
-                FROM finance.transactions WHERE request_id = ?
-                """, TransactionController::transaction, requestId);
-        if (previous.isEmpty()) return invalid(Map.of("categoryId", "Selecione uma categoria existente."));
-        var transaction = previous.getFirst();
-        if (!transaction.type().equals(input.type()) || new BigDecimal(transaction.amount()).compareTo(amount) != 0
-                || transaction.categoryId() != categoryId || !transaction.movementDate().equals(movementDate)
-                || !transaction.description().equals(description)) {
-            return ResponseEntity.status(409).body(new ApiError(
-                    "Esta solicitação já foi usada com outros dados. Nenhum novo lançamento foi criado.", Map.of()));
-        }
-        return ResponseEntity.status(201).body(transaction);
+        var description = input.description() instanceof String value ? value.strip() : "";
+        return new ValidatedInput(amount, categoryId, movementDate, description, fields);
     }
 
     private static ResponseEntity<ApiError> invalid(Map<String, String> fields) {
@@ -176,11 +222,14 @@ public class TransactionController {
         return ResponseEntity.badRequest().body(new ApiError("Envie os campos do lançamento em um objeto JSON.", Map.of()));
     }
 
-    @ExceptionHandler(DataAccessException.class)
+    @ExceptionHandler({DataAccessException.class, TransactionException.class})
     public ResponseEntity<ApiError> unavailable() {
         return ResponseEntity.status(503).body(new ApiError(
                 "Não foi possível acessar os lançamentos. Confira os serviços locais antes de tentar novamente.", Map.of()));
     }
+
+    private record ValidatedInput(BigDecimal amount, long categoryId, LocalDate movementDate, String description,
+            Map<String, String> fields) {}
 
     public record CalendarContext(LocalDate today, String timeZone) {}
     public record TransactionInput(Object type, Object amount, Object categoryId, Object movementDate, Object description) {}

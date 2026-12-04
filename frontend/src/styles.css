@@ -115,3 +115,11 @@ footer { font-size: 12px; color: var(--muted); margin-top: 28px; }
 @media (max-width: 640px) { .shell { display: block; } .sidebar { width: 100%; padding: 20px; border-right: 0; border-bottom: 1px solid var(--line); } nav, .local-note { display: none; } .topbar { height: 60px; padding-inline: 20px; } main { padding: 32px 20px; } h1 { font-size: 26px; } .connection-panel { gap: 16px; margin-top: 24px; padding: 20px; } .connection-symbol { height: 36px; width: 36px; font-size: 20px; } .connection-copy { min-width: 170px; } .connection-panel button { margin-left: 0; width: 100%; } .welcome { padding: 28px 24px; } .welcome h2 { font-size: 21px; } }
 @media (max-width: 640px) { nav { display: flex; flex-wrap: wrap; margin-top: 20px; gap: 4px; } nav > span { display: none; } .category-form-panel { padding: 20px; } .category-form-panel form { flex-direction: column; gap: 16px; } .category-name-field { width: 100%; } .category-form-actions { margin-top: 0; width: 100%; } .category-form-actions button { flex: 1; } .category-grid { grid-template-columns: 1fr; } }
 
+
+.transaction-editor { margin-top: 24px; padding: 24px; border: 1px solid var(--line); border-radius: 8px; background: #f8fafc; }
+.transaction-editor h3 { margin: 0 0 12px; font-size: 18px; }
+.ledger-row-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.transaction-editor .ledger-row-actions { margin-top: 20px; }
+.transaction-editor .transaction-actions { gap: 12px; flex-wrap: wrap; }
+.danger-button { color: #ba1a1a; border-color: #ba1a1a; }
+@media (max-width: 640px) { .transaction-editor { padding: 16px; } }

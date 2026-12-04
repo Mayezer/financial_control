@@ -42,6 +42,14 @@ export class TransactionService {
     return this.http.get<ListedTransaction[]>('/api/transactions', { params });
   }
 
+  update(id: number, input: TransactionInput) {
+    return this.http.put<Transaction>(`/api/transactions/${id}`, input);
+  }
+
+  delete(id: number) {
+    return this.http.delete<void>(`/api/transactions/${id}`);
+  }
+
   create(input: TransactionInput, requestKey: string) {
     return this.http.post<Transaction>('/api/transactions', input, { headers: { 'Idempotency-Key': requestKey } });
   }

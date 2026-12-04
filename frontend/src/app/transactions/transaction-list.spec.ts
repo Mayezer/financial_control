@@ -108,4 +108,46 @@ describe('TransactionList', () => {
     expect(fixture.nativeElement.textContent).toContain('Entrada');
     expect(fixture.nativeElement.textContent).toContain('Sem descrição');
   });
+
+  it('cancels editing without a mutation and keeps the original row', () => {
+    load(); fixture.nativeElement.querySelector('#transaction-edit-1').click(); fixture.detectChanges();
+    http.expectOne('/api/categories').flush(categories);
+    http.expectOne('/api/transactions/context').flush({ today: '2026-12-04', timeZone: 'America/Sao_Paulo' });
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('app-transaction-editor button[type="button"]').click(); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-transaction-editor')).toBeNull();
+    expect(document.activeElement).toBe(fixture.nativeElement.querySelector('#transaction-edit-1'));
+    expect(fixture.nativeElement.querySelector('table').textContent).toContain('R$ 9.007.199.254.740.993,01');
+    http.expectNone('/api/transactions/1');
+  });
+
+  it('reloads applied filters after editing and a moved transaction leaves the filtered list', () => {
+    load(); change('month', '11'); change('year', '2026'); apply();
+    load([transaction], { month: '11', year: '2026' });
+    change('year', '2025');
+    fixture.nativeElement.querySelector('#transaction-edit-1').click(); fixture.detectChanges();
+    http.expectOne('/api/categories').flush(categories);
+    http.expectOne('/api/transactions/context').flush({ today: '2026-12-04', timeZone: 'America/Sao_Paulo' });
+    fixture.detectChanges();
+    const date = fixture.nativeElement.querySelector('#edit-date'); date.value = '2026-12-01'; date.dispatchEvent(new Event('input'));
+    fixture.nativeElement.querySelector('app-transaction-editor form').dispatchEvent(new Event('submit'));
+    http.expectOne('/api/transactions/context').flush({ today: '2026-12-04', timeZone: 'America/Sao_Paulo' });
+    const update = http.expectOne({ url: '/api/transactions/1', method: 'PUT' });
+    expect(fixture.nativeElement.querySelector('table')).not.toBeNull();
+    update.flush({ ...update.request.body, id: 1 });
+    load([], { month: '11', year: '2026' });
+    expect(fixture.nativeElement.textContent).toContain('Lançamento atualizado.');
+    expect(fixture.nativeElement.textContent).toContain('Nenhum lançamento encontrado');
+    expect(fixture.nativeElement.querySelector('#filter-year').value).toBe('2025');
+  });
+
+  it('removes a row from the ledger only after confirmed deletion', () => {
+    load(); fixture.nativeElement.querySelector('#transaction-delete-1').click(); fixture.detectChanges();
+    fixture.nativeElement.querySelector('.danger-button').click();
+    expect(fixture.nativeElement.querySelector('table')).not.toBeNull();
+    http.expectOne({ url: '/api/transactions/1', method: 'DELETE' }).flush(null, { status: 204, statusText: 'No Content' });
+    load([]);
+    expect(fixture.nativeElement.textContent).toContain('Lançamento excluído.');
+  });
+
 });
