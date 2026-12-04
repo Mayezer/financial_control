@@ -3,9 +3,9 @@
   <aside class="sidebar" aria-label="Navegação principal">
     <div class="brand"><span class="brand-mark" aria-hidden="true">FC</span><div><strong>Financial Control</strong><small>Finanças &amp; documentos</small></div></div>
     <nav aria-label="Seções">
-      <a href="/" aria-current="page">Visão geral</a>
+      <a href="#overview" [attr.aria-current]="page() === 'overview' ? 'page' : null">Visão geral</a>
       <span aria-disabled="true">Lançamentos <small>Em breve</small></span>
-      <span aria-disabled="true">Categorias <small>Em breve</small></span>
+      <a href="#categories" [attr.aria-current]="page() === 'categories' ? 'page' : null">Categorias</a>
       <span aria-disabled="true">Comprovantes <small>Em breve</small></span>
     </nav>
     <div class="local-note"><span class="local-dot" aria-hidden="true"></span>Uso individual neste computador</div>
@@ -14,6 +14,9 @@
   <div class="workspace">
     <header class="topbar"><span>Seu espaço financeiro</span><span class="local-badge">Ambiente local</span></header>
     <main id="main">
+      @if (page() === 'categories') {
+        <app-categories />
+      } @else {
       <div class="page-heading"><h1>Controle financeiro</h1><p>Um lugar para organizar suas entradas, saídas e comprovantes.</p></div>
       <section class="connection-panel" aria-labelledby="connection-title">
         <div class="connection-symbol" [class.unavailable]="connection() === 'unavailable'" aria-hidden="true">
@@ -27,7 +30,7 @@
             }
             @case ('ready') {
               <h2 id="connection-title">Tudo pronto para começar</h2>
-              <p>A conexão com seus dados está disponível. As funções de cadastro serão liberadas nas próximas etapas.</p>
+              <p>A conexão com seus dados está disponível. Você já pode criar suas categorias.</p>
             }
             @case ('unavailable') {
               <h2 id="connection-title">Conexão indisponível</h2>
@@ -38,9 +41,10 @@
         <button type="button" (click)="checkConnection()" [disabled]="connection() === 'checking'">Verificar conexão</button>
       </section>
       <section class="welcome" aria-labelledby="welcome-title">
-        <div><h2 id="welcome-title">Suas finanças, com clareza.</h2><p>Este é o começo do seu controle financeiro. Em breve, você poderá criar sua primeira categoria e organizar cada movimentação.</p></div>
+        <div><h2 id="welcome-title">Suas finanças, com clareza.</h2><p>Comece criando sua primeira categoria. Ela ficará disponível para organizar cada movimentação.</p><a class="welcome-link" href="#categories">Abrir Categorias</a></div>
         <div class="ledger-illustration" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
       </section>
+      }
       <footer>Seus dados permanecem neste computador.</footer>
     </main>
   </div>

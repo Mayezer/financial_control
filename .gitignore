@@ -1,6 +1,16 @@
 .env
 .env.*
 !.env.example
+.aws/
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.backup
+*.sql.gz
+*.sql.bz2
+*.sql.xz
 node_modules/
 dist/
 target/

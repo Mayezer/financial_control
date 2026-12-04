@@ -1,0 +1,52 @@
+<div class="page-heading">
+  <h1>Categorias</h1>
+  <p>Organize suas movimentações com os nomes que fazem sentido para você.</p>
+</div>
+
+<section class="category-form-panel" aria-labelledby="category-form-title">
+  <h2 id="category-form-title">{{ editingId() === null ? 'Nova categoria' : 'Renomear categoria' }}</h2>
+  <p>{{ editingId() === null ? 'Comece pelas categorias que você usa no dia a dia.' : 'O novo nome será usado em todos os lançamentos desta categoria.' }}</p>
+  <form (submit)="save($event)" novalidate [attr.aria-busy]="saving()">
+    <div class="category-name-field">
+      <label for="category-name">Nome da categoria <span>(obrigatório)</span></label>
+      <input #nameInput id="category-name" name="name" type="text" required autocomplete="off"
+        placeholder="Ex.: Alimentação" [value]="name()" (input)="name.set(nameInput.value); nameError.set('')"
+        [disabled]="saving() || loading() || loadError()" [attr.aria-invalid]="nameError() ? 'true' : null"
+        [attr.aria-describedby]="nameError() ? 'category-name-error' : null">
+      @if (nameError()) { <p class="field-error" id="category-name-error" role="alert">{{ nameError() }}</p> }
+    </div>
+    <div class="category-form-actions">
+      @if (editingId() !== null) { <button type="button" (click)="cancel()" [disabled]="saving()">Cancelar</button> }
+      <button class="primary-button" type="submit" [disabled]="saving() || loading() || loadError()">
+        {{ saving() ? 'Salvando…' : editingId() === null ? 'Criar categoria' : 'Salvar nome' }}
+      </button>
+    </div>
+  </form>
+  @if (saveError()) { <p class="field-error" role="alert">{{ saveError() }}</p> }
+  <p class="success-notice" role="status" aria-live="polite">{{ notice() }}</p>
+</section>
+
+<section class="category-list-section" aria-labelledby="category-list-title" [attr.aria-busy]="loading()">
+  <div class="category-list-heading">
+    <h2 id="category-list-title">Suas categorias @if (!loading() && !loadError()) { <span>{{ categories().length }}</span> }</h2>
+    <button type="button" (click)="load()" [disabled]="loading() || saving()">Atualizar lista</button>
+  </div>
+  @if (loading()) {
+    <p class="category-empty" role="status">Carregando categorias…</p>
+  } @else if (loadError()) {
+    <div class="category-empty" role="alert"><h3>Não foi possível carregar as categorias</h3><p>Confira se os serviços locais estão em execução e use Atualizar lista para tentar novamente.</p></div>
+  } @else if (categories().length === 0) {
+    <div class="category-empty"><div class="category-empty-symbol" aria-hidden="true">+</div><h3>Crie sua primeira categoria</h3><p>Use o campo acima para cadastrar, por exemplo, Alimentação. Suas categorias ficarão disponíveis ao registrar um lançamento.</p></div>
+  } @else {
+    <ul class="category-grid">
+      @for (category of categories(); track category.id) {
+        <li class="category-card">
+          <span class="category-symbol" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 3h8l10 10-8 8L3 11Z"/><circle cx="7.5" cy="7.5" r="1"/></svg></span>
+          <h3>{{ category.name }}</h3>
+          <button type="button" (click)="edit(category, nameInput)" [disabled]="saving()"
+            [attr.aria-label]="'Renomear ' + category.name">Renomear</button>
+        </li>
+      }
+    </ul>
+  }
+</section>
