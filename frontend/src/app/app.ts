@@ -3,11 +3,12 @@ import { Component, HostListener, inject, signal } from '@angular/core';
 import { timeout } from 'rxjs';
 import { Categories } from './categories/categories';
 import { Transactions } from './transactions/transactions';
+import { TransactionList } from './transactions/transaction-list';
 
 @Component({
   selector: 'app-root',
   templateUrl: './app.html',
-  imports: [Categories, Transactions],
+  imports: [Categories, Transactions, TransactionList],
 })
 export class App {
   private readonly http = inject(HttpClient);

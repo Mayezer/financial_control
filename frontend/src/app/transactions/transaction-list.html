@@ -1,0 +1,73 @@
+<section class="ledger-panel" aria-labelledby="ledger-title" [attr.aria-busy]="loading()">
+  <div class="transaction-heading">
+    <div><h2 id="ledger-title">Extrato financeiro</h2><p>Combine os filtros ou deixe-os em branco para consultar todos os lançamentos.</p></div>
+    <button type="button" (click)="load()" [disabled]="loading()">Atualizar extrato</button>
+  </div>
+  <form (submit)="apply($event)" novalidate>
+    <fieldset class="ledger-filters" [disabled]="loading()">
+      <legend class="visually-hidden">Filtros do extrato</legend>
+      <div class="transaction-field">
+        <label for="filter-month">Mês</label>
+        <select #month id="filter-month" name="month" [value]="filters().month" (change)="change('month', month.value)">
+          <option value="">Todos os meses</option>
+          @for (name of months; track $index) { <option [value]="($index + 1).toString()">{{ name }}</option> }
+        </select>
+      </div>
+      <div class="transaction-field">
+        <label for="filter-year">Ano</label>
+        <input #year id="filter-year" name="year" type="text" inputmode="numeric" placeholder="Todos os anos"
+          [value]="filters().year" (input)="change('year', year.value)"
+          [attr.aria-invalid]="yearError() ? 'true' : null" [attr.aria-describedby]="yearError() ? 'filter-year-error' : null">
+        @if (yearError()) { <p id="filter-year-error" class="field-error" role="alert">{{ yearError() }}</p> }
+      </div>
+      <div class="transaction-field">
+        <label for="filter-type">Tipo</label>
+        <select #type id="filter-type" name="type" [value]="filters().type" (change)="change('type', type.value)">
+          <option value="">Todos os tipos</option><option value="INCOME">Entrada</option><option value="EXPENSE">Saída</option>
+        </select>
+      </div>
+      <div class="transaction-field">
+        <label for="filter-category">Categoria</label>
+        <select #category id="filter-category" name="categoryId" [value]="filters().categoryId" (change)="change('categoryId', category.value)">
+          <option value="">Todas as categorias</option>
+          @for (category of categories(); track category.id) { <option [value]="category.id">{{ category.name }}</option> }
+        </select>
+      </div>
+      <div class="ledger-filter-actions">
+        <button class="primary-button" type="submit">Aplicar filtros</button>
+        <button type="button" (click)="clear()">Limpar filtros</button>
+      </div>
+    </fieldset>
+  </form>
+  <div role="status" aria-live="polite" aria-atomic="true">
+    @if (loading()) {
+      <p class="ledger-notice">Carregando extrato…</p>
+    } @else if (!loadError()) {
+      <p class="ledger-count">{{ transactions().length }} {{ transactions().length === 1 ? 'lançamento encontrado' : 'lançamentos encontrados' }}</p>
+      @if (!transactions().length) {
+        <div class="category-empty"><h3>Nenhum lançamento encontrado</h3><p>Altere ou limpe os filtros, ou registre uma movimentação no formulário acima.</p></div>
+      }
+    }
+  </div>
+  @if (loadError()) {
+    <div class="ledger-notice"><p class="field-error" role="alert">Não foi possível carregar o extrato. Confira os serviços locais e tente novamente.</p><button type="button" (click)="load()">Tentar novamente</button></div>
+  } @else if (!loading() && transactions().length) {
+    <div class="ledger-table-scroll" role="region" aria-label="Lançamentos encontrados" tabindex="0">
+      <table class="ledger-table">
+        <caption class="visually-hidden">Lançamentos por data da movimentação, do mais recente ao mais antigo.</caption>
+        <thead><tr><th scope="col">Data</th><th scope="col">Descrição</th><th scope="col">Categoria</th><th scope="col">Tipo</th><th scope="col" class="ledger-amount">Valor</th></tr></thead>
+        <tbody>
+          @for (transaction of transactions(); track transaction.id) {
+            <tr>
+              <td><time [attr.datetime]="transaction.movementDate">{{ formatDate(transaction.movementDate) }}</time></td>
+              <td class="ledger-description">{{ transaction.description || 'Sem descrição' }}</td>
+              <td class="ledger-category">{{ transaction.categoryName }}</td>
+              <td><span class="ledger-type" [class.ledger-income]="transaction.type === 'INCOME'">{{ transaction.type === 'INCOME' ? 'Entrada' : 'Saída' }}</span></td>
+              <td class="ledger-amount">{{ formatAmount(transaction.amount) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

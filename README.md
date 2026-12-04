@@ -1,6 +1,6 @@
 # Financial Control
 
-A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), and income/expense recording with duplicate submission protection (F1-04/F1-05) are implemented. Transaction browsing, editing, deletion, and reports are planned in the [FSD](docs/FSD.md). Planning documents and test reports under `docs/` remain local and are excluded from Git.
+A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), income/expense recording with duplicate submission protection (F1-04/F1-05), and transaction listing with combined filters (F1-06) are implemented. Editing, deletion, and reports are planned in the [FSD](docs/FSD.md). Planning documents and test reports under `docs/` remain local and are excluded from Git.
 
 ## Setup and execution
 
@@ -62,7 +62,19 @@ The submit button is disabled while a request is in progress. Each new transacti
 
 If a response is lost or takes longer than 15 seconds, the form preserves the attempt and offers **Confirmar lançamento pendente** (confirm pending transaction). This resends the original data and identity without duplicating the record. Fields stay locked until confirmation or definitive rejection. The attempt is saved in the browser tab's session storage before submission; reloading the page or navigating between sections in that tab preserves recovery. The browser must allow session storage. Closing the tab or clearing its session ends automatic recovery, so confirm pending attempts before closing. After success, a new form receives a new identity. API request identities remain in PostgreSQL independently of the browser tab.
 
-Transaction listing, filters, editing, deletion, and reports belong to later stages.
+## Browsing and filtering transactions
+
+The **Extrato financeiro** (financial ledger) appears below the form in **Lançamentos**. It initially lists all transactions, ordered by movement date from newest to oldest, with newer identifiers first on the same day. Each row shows the calendar date, description, current category name, type, and exact amount in BRL. Missing descriptions display **Sem descrição**. Renaming a category also updates its name in historical entries.
+
+Combine any of **Mês** (month), **Ano** (year), **Tipo** (type), and **Categoria** (category), then choose **Aplicar filtros**. Blank fields include all values; a month without a year includes that month across all years. Years must be whole numbers from 1 to 9999. **Limpar filtros** restores the complete list. A query with no matches displays guidance to change the filters or record a transaction. Query failures have a separate error state and a retry button. **Atualizar extrato**, retries, and successful creations reload the last applied filters; draft filter edits take effect when applied. The ledger uses the same local access restrictions as the form.
+
+`GET /api/transactions` returns a JSON array with the persisted fields from creation plus `categoryName`. Optional query parameters are `month` (1–12), `year` (1–9999), `type` (`INCOME` or `EXPENSE`), and `categoryId` (a positive 64-bit integer). All supplied filters are combined with AND. Omit unused parameters; supplied empty or malformed values return HTTP 400 with field errors. Valid filters with no matches, including an unknown category identifier, return HTTP 200 with `[]`. Database unavailability returns HTTP 503. For example:
+
+```text
+GET /api/transactions?month=11&year=2026&type=EXPENSE&categoryId=1
+```
+
+Amounts remain decimal strings and dates remain `YYYY-MM-DD`, without timezone conversion. Listing reuses the existing schema and migrations. Editing, deletion, and reports belong to later stages.
 
 ## Verification
 
@@ -79,13 +91,16 @@ python3 scripts/verify_environment.py
 python3 scripts/verify_categories.py
 python3 scripts/verify_transactions.py
 python3 scripts/verify_idempotency.py
+python3 scripts/verify_transaction_listing.py
 ```
 
 The environment checks cover clean initialization, connectivity, Flyway V1/V2/V3/V4, direct and proxied API access, local-only ports, persistence after restart/recreation, and database failure/recovery. Category checks cover creation, listing, renaming with a stable identity, API validation, and failure recovery with real PostgreSQL. Transaction checks cover income of R$ 1,000.00 and an expense of R$ 80.00, field errors, rejection without partial writes, exact decimals, restart/recreation, and failure/recovery. Java tests run during the Docker backend build, including a UTC date rollover that still belongs to the previous day in São Paulo.
 
 F1-05 checks cover concurrent requests with the same key, conflicts for each field, identical data with a new identity, an HTTP response discarded after persistence, migration with existing records, and recovery after failures/restarts/recreation. Each script removes only its own Compose project and disposable volume, preserving build images shared with the main environment.
 
-Each local test suite has a dedicated directory: `docs/tests/<test-name>/`, such as `docs/tests/F1-05/report.md` and `docs/tests/F1-05/evidence.json`. Scripts create their evidence directory if needed. Results are recorded in the local [STATUS](docs/STATUS.md) and [F1-05 report](docs/tests/F1-05/report.md); known limitations are in [ERRORS](docs/ERRORS.md). The local [security review](docs/tests/F1-02-security/report.md) records dependency, secret, image, and local endpoint checks.
+F1-06 checks cover all combinations of month, year, type, and category using fictitious records from multiple years, month/year boundaries, same-day ordering, leap day, exact decimals, empty results, malformed filters, historical category renaming, local port restrictions, restart, and database failure/recovery. Angular tests also check filter application/clearing, safe text rendering, distinct loading/empty/error states, and automatic refresh after a confirmed creation while retaining applied filters.
+
+Each local test suite has a dedicated directory: `docs/tests/<test-name>/`, such as `docs/tests/F1-05/report.md` and `docs/tests/F1-05/evidence.json`. Scripts create their evidence directory if needed. Results are recorded in the local [STATUS](docs/STATUS.md) and [F1-06 report](docs/tests/F1-06/report.md); known limitations are in [ERRORS](docs/ERRORS.md). The local [security review](docs/tests/F1-02-security/report.md) records dependency, secret, image, and local endpoint checks.
 
 ## Version control and project conventions
 

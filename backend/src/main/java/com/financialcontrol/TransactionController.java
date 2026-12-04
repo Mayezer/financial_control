@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -37,6 +39,59 @@ public class TransactionController {
     @GetMapping("/context")
     public CalendarContext context() {
         return new CalendarContext(LocalDate.now(clock), clock.getZone().getId());
+    }
+
+    @GetMapping
+    public ResponseEntity<?> list(@RequestParam(required = false) String month,
+            @RequestParam(required = false) String year, @RequestParam(required = false) String type,
+            @RequestParam(required = false) String categoryId) {
+        var fields = new LinkedHashMap<String, String>();
+        if (month != null && (!month.matches("[0-9]{1,2}") || Integer.parseInt(month) < 1 || Integer.parseInt(month) > 12)) {
+            fields.put("month", "Selecione um mês de 1 a 12.");
+        }
+        if (year != null && (!year.matches("[0-9]{1,4}") || Integer.parseInt(year) < 1)) {
+            fields.put("year", "Informe um ano de 1 a 9999.");
+        }
+        if (type != null && !"INCOME".equals(type) && !"EXPENSE".equals(type)) {
+            fields.put("type", "Selecione Entrada ou Saída.");
+        }
+        Long category = null;
+        if (categoryId != null) {
+            try {
+                if (categoryId.matches("[0-9]+")) category = Long.valueOf(categoryId);
+            } catch (NumberFormatException ignored) {
+                // Identificadores fora do intervalo também são filtros inválidos.
+            }
+            if (category == null || category <= 0) fields.put("categoryId", "Informe uma categoria válida.");
+        }
+        if (!fields.isEmpty()) return invalid(fields);
+
+        var query = new StringBuilder("""
+                SELECT t.id, t.type, t.amount, t.category_id, t.movement_date, t.description, c.name AS category_name
+                FROM finance.transactions t JOIN finance.categories c ON c.id = t.category_id WHERE 1 = 1
+                """);
+        var parameters = new ArrayList<Object>();
+        if (month != null) {
+            query.append(" AND EXTRACT(MONTH FROM t.movement_date) = ?");
+            parameters.add(Integer.parseInt(month));
+        }
+        if (year != null) {
+            query.append(" AND EXTRACT(YEAR FROM t.movement_date) = ?");
+            parameters.add(Integer.parseInt(year));
+        }
+        if (type != null) {
+            query.append(" AND t.type = ?");
+            parameters.add(type);
+        }
+        if (category != null) {
+            query.append(" AND t.category_id = ?");
+            parameters.add(category);
+        }
+        query.append(" ORDER BY t.movement_date DESC, t.id DESC");
+        return ResponseEntity.ok(jdbc.query(query.toString(), (row, index) -> new ListedTransaction(
+                row.getLong("id"), row.getString("type"), row.getBigDecimal("amount").toPlainString(),
+                row.getLong("category_id"), row.getDate("movement_date").toLocalDate(), row.getString("description"),
+                row.getString("category_name")), parameters.toArray()));
     }
 
     @PostMapping
@@ -124,11 +179,13 @@ public class TransactionController {
     @ExceptionHandler(DataAccessException.class)
     public ResponseEntity<ApiError> unavailable() {
         return ResponseEntity.status(503).body(new ApiError(
-                "Não foi possível confirmar o lançamento. Confira os serviços locais antes de tentar novamente.", Map.of()));
+                "Não foi possível acessar os lançamentos. Confira os serviços locais antes de tentar novamente.", Map.of()));
     }
 
     public record CalendarContext(LocalDate today, String timeZone) {}
     public record TransactionInput(Object type, Object amount, Object categoryId, Object movementDate, Object description) {}
     public record Transaction(long id, String type, String amount, long categoryId, LocalDate movementDate, String description) {}
+    public record ListedTransaction(long id, String type, String amount, long categoryId, LocalDate movementDate,
+            String description, String categoryName) {}
     public record ApiError(String message, Map<String, String> fields) {}
 }

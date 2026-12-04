@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, timeout } from 'rxjs';
 import { Category, CategoryService } from '../categories/category.service';
@@ -17,6 +17,7 @@ const PENDING_KEY = 'financial-control.pending-transaction';
   templateUrl: './transactions.html',
 })
 export class Transactions {
+  readonly created = output<void>();
   private readonly service = inject(TransactionService);
   private readonly categoryService = inject(CategoryService);
   private readonly destroyRef = inject(DestroyRef);
@@ -144,6 +145,7 @@ export class Transactions {
           this.saved.set(saved);
           this.form.set({ type: '', amount: '', categoryId: '', movementDate: '', description: '' });
           this.saving.set(false);
+          this.created.emit();
         },
         error: (error: HttpErrorResponse) => {
           this.saving.set(false);

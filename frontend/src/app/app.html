@@ -17,7 +17,8 @@
       @if (page() === 'categories') {
         <app-categories />
       } @else if (page() === 'transactions') {
-        <app-transactions />
+        <app-transactions (created)="ledger.load()" />
+        <app-transaction-list #ledger />
       } @else {
       <div class="page-heading"><h1>Controle financeiro</h1><p>Um lugar para organizar suas entradas, saídas e comprovantes.</p></div>
       <section class="connection-panel" aria-labelledby="connection-title">

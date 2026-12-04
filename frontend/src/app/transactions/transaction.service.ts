@@ -18,12 +18,28 @@ export interface Transaction extends TransactionInput {
   id: number;
 }
 
+export interface ListedTransaction extends Transaction {
+  categoryName: string;
+}
+
+export interface TransactionFilters {
+  month: string;
+  year: string;
+  type: string;
+  categoryId: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class TransactionService {
   private readonly http = inject(HttpClient);
 
   context() {
     return this.http.get<CalendarContext>('/api/transactions/context');
+  }
+
+  list(filters: TransactionFilters) {
+    const params = Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== ''));
+    return this.http.get<ListedTransaction[]>('/api/transactions', { params });
   }
 
   create(input: TransactionInput, requestKey: string) {

@@ -44,13 +44,47 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     http.expectOne('/api/actuator/health/readiness').flush({ status: 'UP' });
     fixture.detectChanges();
-    http.expectOne('/api/categories').flush([]);
+    http.match('/api/categories').forEach((request) => request.flush([]));
+    http.expectOne('/api/transactions').flush([]);
     http.expectOne('/api/transactions/context').flush({ today: '2026-12-04', timeZone: 'America/Sao_Paulo' });
     window.history.replaceState(null, '', '/#main');
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('h1').textContent).toBe('Lançamentos');
     expect(fixture.nativeElement.querySelector('a[aria-current="page"]').getAttribute('href')).toBe('#transactions');
+  });
+
+  it('refreshes the ledger only after a transaction is confirmed and keeps the applied filters', () => {
+    window.history.replaceState(null, '', '/#transactions');
+    const fixture = TestBed.createComponent(App);
+    http.expectOne('/api/actuator/health/readiness').flush({ status: 'UP' });
+    fixture.detectChanges();
+    http.match('/api/categories').forEach((request) => request.flush([{ id: 7, name: 'Mercado' }]));
+    http.expectOne('/api/transactions/context').flush({ today: '2026-12-04', timeZone: 'America/Sao_Paulo' });
+    http.expectOne('/api/transactions').flush([]);
+    fixture.detectChanges();
+    const change = (id: string, value: string) => {
+      const input = fixture.nativeElement.querySelector(`#${id}`);
+      input.value = value;
+      input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input'));
+      fixture.detectChanges();
+    };
+    change('filter-year', '2026');
+    fixture.nativeElement.querySelector('app-transaction-list form').dispatchEvent(new Event('submit'));
+    http.expectOne('/api/categories').flush([{ id: 7, name: 'Mercado' }]);
+    http.expectOne('/api/transactions?year=2026').flush([]);
+    change('transaction-type', 'EXPENSE'); change('transaction-amount', '80,00');
+    change('transaction-category', '7'); change('transaction-date', '2026-12-04');
+    fixture.nativeElement.querySelector('app-transactions form').dispatchEvent(new Event('submit'));
+    http.expectOne('/api/transactions/context').flush({ today: '2026-12-04', timeZone: 'America/Sao_Paulo' });
+    const creation = http.expectOne({ url: '/api/transactions', method: 'POST' });
+    http.expectNone('/api/transactions?year=2026');
+    creation.flush({ ...creation.request.body, id: 1 });
+    http.expectOne('/api/categories').flush([{ id: 7, name: 'Mercado' }]);
+    http.expectOne('/api/transactions?year=2026').flush([{ ...creation.request.body, id: 1, categoryName: 'Mercado' }]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('table').textContent).toContain('R$ 80,00');
+    expect(fixture.nativeElement.querySelector('#filter-year').value).toBe('2026');
   });
 
   it('shows that the connection is available after checking the backend', () => {
