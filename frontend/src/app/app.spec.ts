@@ -39,6 +39,20 @@ describe('App', () => {
 
   afterEach(() => http.verify());
 
+  it('opens transactions directly and preserves the section when skipping to content', () => {
+    window.history.replaceState(null, '', '/#transactions');
+    const fixture = TestBed.createComponent(App);
+    http.expectOne('/api/actuator/health/readiness').flush({ status: 'UP' });
+    fixture.detectChanges();
+    http.expectOne('/api/categories').flush([]);
+    http.expectOne('/api/transactions/context').flush({ today: '2026-12-04', timeZone: 'America/Sao_Paulo' });
+    window.history.replaceState(null, '', '/#main');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('h1').textContent).toBe('Lançamentos');
+    expect(fixture.nativeElement.querySelector('a[aria-current="page"]').getAttribute('href')).toBe('#transactions');
+  });
+
   it('shows that the connection is available after checking the backend', () => {
     const fixture = TestBed.createComponent(App);
     http.expectOne('/api/actuator/health/readiness').flush({ status: 'UP' });

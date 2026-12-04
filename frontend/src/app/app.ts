@@ -2,20 +2,25 @@ import { HttpClient } from '@angular/common/http';
 import { Component, HostListener, inject, signal } from '@angular/core';
 import { timeout } from 'rxjs';
 import { Categories } from './categories/categories';
+import { Transactions } from './transactions/transactions';
 
 @Component({
   selector: 'app-root',
   templateUrl: './app.html',
-  imports: [Categories],
+  imports: [Categories, Transactions],
 })
 export class App {
   private readonly http = inject(HttpClient);
   readonly connection = signal<'checking' | 'ready' | 'unavailable'>('checking');
-  readonly page = signal(location.hash === '#categories' ? 'categories' : 'overview');
+  readonly page = signal(this.pageFromHash());
+
+  private pageFromHash(): string {
+    return ['#categories', '#transactions'].includes(location.hash) ? location.hash.slice(1) : 'overview';
+  }
 
   @HostListener('window:hashchange')
   onHashChange(): void {
-    if (location.hash === '#categories') this.page.set('categories');
+    if (['#categories', '#transactions'].includes(location.hash)) this.page.set(this.pageFromHash());
     else if (location.hash === '#overview' || location.hash === '') this.page.set('overview');
   }
 

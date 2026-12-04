@@ -1,0 +1,100 @@
+package com.financialcontrol;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+import java.math.BigDecimal;
+import java.sql.Date;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+
+import com.financialcontrol.TransactionController.ApiError;
+import com.financialcontrol.TransactionController.Transaction;
+import com.financialcontrol.TransactionController.TransactionInput;
+
+class TransactionControllerTest {
+    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final Clock clock = Clock.fixed(Instant.parse("2026-12-05T01:30:00Z"), ZoneId.of("America/Sao_Paulo"));
+    private final TransactionController controller = new TransactionController(jdbc, clock);
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "0", "0.00", "-1.00", "letras", "1.001", "1.000", "NaN", "Infinity", "1e3", "80,00", " 80.00 "})
+    void rejectsInvalidAmountsBeforeAccessingTheDatabase(String amount) {
+        var response = controller.create(new TransactionInput("EXPENSE", amount, 7, "2026-12-04", null));
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals(true, ((ApiError) response.getBody()).fields().containsKey("amount"));
+        verifyNoInteractions(jdbc);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2026-02-31", "2026-02-29", "2026-13-01", "04/12/2026", "0000-01-01", "2026-12-05"})
+    void rejectsInvalidAndFutureCalendarDates(String date) {
+        var response = controller.create(new TransactionInput("INCOME", "1000.00", 7, date, ""));
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals(true, ((ApiError) response.getBody()).fields().containsKey("movementDate"));
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void usesTheConfiguredZoneBeforeAndAfterLocalMidnight() {
+        assertEquals(LocalDate.of(2026, 12, 4), controller.context().today());
+        assertEquals("America/Sao_Paulo", controller.context().timeZone());
+        var afterMidnight = new TransactionController(jdbc,
+                Clock.fixed(Instant.parse("2026-12-05T03:00:00Z"), clock.getZone()));
+        assertEquals(LocalDate.of(2026, 12, 5), afterMidnight.context().today());
+    }
+
+    @Test
+    void reportsAllRequiredFieldsAndRejectsNumericMoneyWithoutCoercion() {
+        var response = controller.create(new TransactionInput(null, 80.01, null, null, 123));
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals(5, ((ApiError) response.getBody()).fields().size());
+        verifyNoInteractions(jdbc);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "TRANSFER", "income"})
+    void rejectsMissingAndInvalidTypes(String type) {
+        var response = controller.create(new TransactionInput(type, "80.00", 7, "2026-12-04", null));
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals(true, ((ApiError) response.getBody()).fields().containsKey("type"));
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void bindsExactMoneyAndCalendarDateAndAcceptsToday() {
+        var saved = new Transaction(1, "INCOME", "9007199254740993.01", 7, LocalDate.of(2026, 12, 4), "");
+        doReturn(List.of(saved)).when(jdbc).query(anyString(), any(RowMapper.class), any(Object[].class));
+        var response = controller.create(new TransactionInput("INCOME", "9007199254740993.01", 7, "2026-12-04", null));
+        assertEquals(201, response.getStatusCode().value());
+        assertEquals(saved, response.getBody());
+        verify(jdbc).query(anyString(), any(RowMapper.class), eq("INCOME"), eq(new BigDecimal("9007199254740993.01")),
+                eq(Date.valueOf("2026-12-04")), eq(""), eq(7L));
+    }
+
+    @Test
+    void reportsANonexistentCategoryWithoutConfirmingACreation() {
+        doReturn(List.of()).when(jdbc).query(anyString(), any(RowMapper.class), any(Object[].class));
+        var response = controller.create(new TransactionInput("EXPENSE", "80.00", 999, "2026-12-04", ""));
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals(true, ((ApiError) response.getBody()).fields().containsKey("categoryId"));
+    }
+}

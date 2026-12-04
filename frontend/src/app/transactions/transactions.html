@@ -1,0 +1,73 @@
+<div class="page-heading">
+  <h1>Lançamentos</h1>
+  <p>Registre uma entrada ou saída para organizar suas movimentações.</p>
+</div>
+
+<section class="transaction-panel" aria-labelledby="transaction-form-title" [attr.aria-busy]="loading()">
+  <div class="transaction-heading">
+    <div><h2 id="transaction-form-title">Novo lançamento</h2><p>Os campos são obrigatórios, exceto a descrição.</p></div>
+    <button type="button" (click)="load()" [disabled]="loading() || saving()">Atualizar categorias e data</button>
+  </div>
+  @if (loading()) {
+    <p class="transaction-guidance" role="status">Carregando categorias e data atual…</p>
+  } @else if (loadError()) {
+    <p class="field-error" role="alert">Não foi possível preparar o formulário. Confira os serviços locais e use Atualizar categorias e data.</p>
+  } @else if (!categories().length) {
+    <div class="transaction-guidance"><h3>Crie sua primeira categoria</h3><p>Abra <a href="#categories">Categorias</a>, crie uma categoria e volte para registrar sua movimentação.</p></div>
+  }
+  <form (submit)="save($event)" novalidate [attr.aria-busy]="saving()">
+    <fieldset class="transaction-fields" [disabled]="loading() || loadError() || !categories().length || saving()">
+      <legend class="visually-hidden">Dados do lançamento</legend>
+      <div class="transaction-field">
+        <label for="transaction-type">Tipo</label>
+        <select #type id="transaction-type" name="type" required [value]="form().type" (change)="change('type', type.value)"
+          [attr.aria-invalid]="errors().type ? 'true' : null" [attr.aria-describedby]="errors().type ? 'transaction-type-error' : null">
+          <option value="">Selecione o tipo</option><option value="INCOME">Entrada</option><option value="EXPENSE">Saída</option>
+        </select>
+        @if (errors().type) { <p id="transaction-type-error" class="field-error" role="alert">{{ errors().type }}</p> }
+      </div>
+      <div class="transaction-field">
+        <label for="transaction-amount">Valor (R$)</label>
+        <input #amount id="transaction-amount" name="amount" type="text" inputmode="decimal" required autocomplete="off"
+          placeholder="Ex.: 1000,00" [value]="form().amount" (input)="change('amount', amount.value)"
+          [attr.aria-invalid]="errors().amount ? 'true' : null"
+          [attr.aria-describedby]="errors().amount ? 'transaction-amount-hint transaction-amount-error' : 'transaction-amount-hint'">
+        <p id="transaction-amount-hint" class="field-hint">Valor positivo, sem separador de milhar, com até duas casas decimais.</p>
+        @if (errors().amount) { <p id="transaction-amount-error" class="field-error" role="alert">{{ errors().amount }}</p> }
+      </div>
+      <div class="transaction-field">
+        <label for="transaction-category">Categoria</label>
+        <select #category id="transaction-category" name="categoryId" required [value]="form().categoryId" (change)="change('categoryId', category.value)"
+          [attr.aria-invalid]="errors().categoryId ? 'true' : null" [attr.aria-describedby]="errors().categoryId ? 'transaction-category-error' : null">
+          <option value="">Selecione uma categoria</option>
+          @for (category of categories(); track category.id) { <option [value]="category.id">{{ category.name }}</option> }
+        </select>
+        @if (errors().categoryId) { <p id="transaction-category-error" class="field-error" role="alert">{{ errors().categoryId }}</p> }
+      </div>
+      <div class="transaction-field">
+        <label for="transaction-date">Data da movimentação</label>
+        <input #date id="transaction-date" name="movementDate" type="date" required min="0001-01-01" [max]="context()?.today ?? ''"
+          [value]="form().movementDate" (input)="change('movementDate', date.value)"
+          [attr.aria-invalid]="errors().movementDate ? 'true' : null"
+          [attr.aria-describedby]="errors().movementDate ? 'transaction-date-hint transaction-date-error' : 'transaction-date-hint'">
+        <p id="transaction-date-hint" class="field-hint">Até o dia atual em {{ context()?.timeZone ?? '…' }}.</p>
+        @if (errors().movementDate) { <p id="transaction-date-error" class="field-error" role="alert">{{ errors().movementDate }}</p> }
+      </div>
+      <div class="transaction-field transaction-description">
+        <label for="transaction-description">Descrição <span>(opcional)</span></label>
+        <textarea #description id="transaction-description" name="description" rows="3" [value]="form().description"
+          (input)="change('description', description.value)" placeholder="Ex.: Compras da semana"
+          [attr.aria-invalid]="errors().description ? 'true' : null" [attr.aria-describedby]="errors().description ? 'transaction-description-error' : null"></textarea>
+        @if (errors().description) { <p id="transaction-description-error" class="field-error" role="alert">{{ errors().description }}</p> }
+      </div>
+      <div class="transaction-actions"><button class="primary-button" type="submit">{{ saving() ? 'Salvando…' : 'Salvar lançamento' }}</button></div>
+    </fieldset>
+  </form>
+  @if (saveError()) { <p class="field-error" role="alert">{{ saveError() }}</p> }
+  <div class="transaction-confirmation" role="status" aria-live="polite" aria-atomic="true">
+    @if (saved(); as transaction) {
+      <h3>Lançamento salvo</h3>
+      <p>{{ transaction.type === 'INCOME' ? 'Entrada' : 'Saída' }} de <strong>{{ formatAmount(transaction.amount) }}</strong> registrada com sucesso.</p>
+    }
+  </div>
+</section>
