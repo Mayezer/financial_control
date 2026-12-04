@@ -1,6 +1,8 @@
 package com.financialcontrol;
 
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.dao.DataAccessException;
@@ -36,18 +38,29 @@ public class ReportController {
 
         int selectedMonth = Integer.parseInt(month);
         int selectedYear = Integer.parseInt(year);
-        return ResponseEntity.ok(jdbc.queryForObject("""
-                SELECT COALESCE(SUM(amount) FILTER (WHERE type = 'INCOME'), 0) AS income,
-                    COALESCE(SUM(amount) FILTER (WHERE type = 'EXPENSE'), 0) AS expenses,
+        var categories = jdbc.query("""
+                SELECT c.id AS category_id, c.name AS category_name,
+                    COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'INCOME'), 0) AS income,
+                    COALESCE(SUM(t.amount) FILTER (WHERE t.type = 'EXPENSE'), 0) AS expenses,
                     COUNT(*) AS transaction_count
-                FROM finance.transactions
-                WHERE EXTRACT(MONTH FROM movement_date) = ? AND EXTRACT(YEAR FROM movement_date) = ?
-                """, (row, index) -> {
-                    var income = row.getBigDecimal("income").setScale(2);
-                    var expenses = row.getBigDecimal("expenses").setScale(2);
-                    return new MonthlyReport(selectedMonth, selectedYear, income.toPlainString(), expenses.toPlainString(),
-                            income.subtract(expenses).toPlainString(), row.getLong("transaction_count"));
-                }, selectedMonth, selectedYear));
+                FROM finance.transactions t JOIN finance.categories c ON c.id = t.category_id
+                WHERE EXTRACT(MONTH FROM t.movement_date) = ? AND EXTRACT(YEAR FROM t.movement_date) = ?
+                GROUP BY c.id, c.name
+                ORDER BY lower(c.name), c.name, c.id
+                """, (row, index) -> new CategoryReport(row.getLong("category_id"), row.getString("category_name"),
+                        row.getBigDecimal("income").setScale(2).toPlainString(),
+                        row.getBigDecimal("expenses").setScale(2).toPlainString(), row.getLong("transaction_count")),
+                selectedMonth, selectedYear);
+        var income = BigDecimal.ZERO.setScale(2);
+        var expenses = BigDecimal.ZERO.setScale(2);
+        long count = 0;
+        for (var category : categories) {
+            income = income.add(new BigDecimal(category.income()));
+            expenses = expenses.add(new BigDecimal(category.expenses()));
+            count += category.transactionCount();
+        }
+        return ResponseEntity.ok(new MonthlyReport(selectedMonth, selectedYear, income.toPlainString(), expenses.toPlainString(),
+                income.subtract(expenses).toPlainString(), count, categories));
     }
 
     @ExceptionHandler(DataAccessException.class)
@@ -56,5 +69,8 @@ public class ReportController {
                 "Não foi possível consultar o relatório. Confira os serviços locais e tente novamente.", Map.of()));
     }
 
-    public record MonthlyReport(int month, int year, String income, String expenses, String balance, long transactionCount) {}
+    public record MonthlyReport(int month, int year, String income, String expenses, String balance,
+            long transactionCount, List<CategoryReport> categories) {}
+
+    public record CategoryReport(long categoryId, String categoryName, String income, String expenses, long transactionCount) {}
 }

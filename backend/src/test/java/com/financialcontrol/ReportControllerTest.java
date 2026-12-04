@@ -2,13 +2,19 @@ package com.financialcontrol;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
 class ReportControllerTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
@@ -39,5 +45,28 @@ class ReportControllerTest {
         var response = controller.monthly(null, null);
         assertEquals(2, ((TransactionController.ApiError) response.getBody()).fields().size());
         verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void returnsZeroTotalsAndNoGroupsForAnEmptyMonth() {
+        when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<RowMapper<ReportController.CategoryReport>>any(), eq(11), eq(2025)))
+                .thenReturn(List.of());
+        var report = (ReportController.MonthlyReport) controller.monthly("11", "2025").getBody();
+        assertEquals(new ReportController.MonthlyReport(11, 2025, "0.00", "0.00", "0.00", 0, List.of()), report);
+    }
+
+    @Test
+    void derivesExactMonthlyTotalsFromTheSameCategoryGroups() {
+        var categories = List.of(
+                new ReportController.CategoryReport(1, "Shared name", "9007199254740993.01", "0.10", 2),
+                new ReportController.CategoryReport(2, "Shared name", "0.20", "0.20", 2));
+        when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<RowMapper<ReportController.CategoryReport>>any(), eq(11), eq(2025)))
+                .thenReturn(categories);
+        var report = (ReportController.MonthlyReport) controller.monthly("11", "2025").getBody();
+        assertEquals("9007199254740993.21", report.income());
+        assertEquals("0.30", report.expenses());
+        assertEquals("9007199254740992.91", report.balance());
+        assertEquals(4, report.transactionCount());
+        assertEquals(categories, report.categories());
     }
 }

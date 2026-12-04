@@ -1,4 +1,4 @@
-<div class="page-heading"><h1>Relatório mensal</h1><p>Confira as entradas, saídas e o saldo pela data de cada movimentação.</p></div>
+<div class="page-heading"><h1>Relatório mensal</h1><p>Confira as entradas, saídas e o saldo do mês e os totais por categoria.</p></div>
 <section class="monthly-panel" aria-labelledby="report-title" [attr.aria-busy]="loading()">
   <div class="transaction-heading">
     <div><h2 id="report-title">Resumo do período</h2><p>Escolha o mês e o ano que deseja consultar.</p></div>
@@ -39,6 +39,22 @@
         <div class="category-empty"><h3>Nenhum lançamento neste período</h3><p>Escolha outro mês ou <a href="#transactions">registre uma movimentação</a>.</p></div>
       }
       <p class="field-hint">O saldo corresponde às entradas menos as saídas deste mês.</p>
+      @if (summary.categories.length > 0) {
+        <h3 id="category-report-title" class="report-period">Totais por categoria</h3>
+        <p class="field-hint">Entradas e saídas do mesmo período, com o nome atual de cada categoria.</p>
+        <div class="ledger-table-scroll" role="region" aria-labelledby="category-report-title" tabindex="0">
+          <table class="ledger-table">
+            <caption class="visually-hidden">Totais por categoria — {{ months[summary.month - 1] }} de {{ summary.year }}</caption>
+            <thead><tr><th scope="col">Categoria</th><th scope="col" class="ledger-amount">Entradas</th><th scope="col" class="ledger-amount">Saídas</th></tr></thead>
+            <tbody>
+              @for (category of summary.categories; track category.categoryId) {
+                <tr><th scope="row" class="ledger-category">{{ category.categoryName }}</th><td class="ledger-amount report-income">{{ formatAmount(category.income) }}</td><td class="ledger-amount report-expenses">{{ formatAmount(category.expenses) }}</td></tr>
+              }
+            </tbody>
+            <tfoot><tr><th scope="row">Total do mês</th><td class="ledger-amount report-income">{{ formatAmount(summary.income) }}</td><td class="ledger-amount report-expenses">{{ formatAmount(summary.expenses) }}</td></tr></tfoot>
+          </table>
+        </div>
+      }
     }
   </div>
   @if (loadError()) {

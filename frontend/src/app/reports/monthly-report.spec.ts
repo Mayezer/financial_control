@@ -7,7 +7,13 @@ import { MonthlyReport } from './report.service';
 describe('MonthlyReportComponent', () => {
   let http: HttpTestingController;
   let fixture: ComponentFixture<MonthlyReportComponent>;
-  const summary: MonthlyReport = { month: 11, year: 2025, income: '1000.00', expenses: '80.00', balance: '920.00', transactionCount: 2 };
+  const summary: MonthlyReport = {
+    month: 11, year: 2025, income: '1000.00', expenses: '80.00', balance: '920.00', transactionCount: 2,
+    categories: [
+      { categoryId: 7, categoryName: 'Mercado', income: '0.00', expenses: '80.00', transactionCount: 1 },
+      { categoryId: 8, categoryName: 'Salário', income: '1000.00', expenses: '0.00', transactionCount: 1 },
+    ],
+  };
 
   beforeEach(() => {
     TestBed.configureTestingModule({
@@ -65,11 +71,12 @@ describe('MonthlyReportComponent', () => {
   });
 
   it('shows zero totals and guidance only when there are no transactions', () => {
-    initialize({ ...summary, income: '0.00', expenses: '0.00', balance: '0.00', transactionCount: 0 });
+    initialize({ ...summary, income: '0.00', expenses: '0.00', balance: '0.00', transactionCount: 0, categories: [] });
     expect(fixture.nativeElement.querySelectorAll('dd')).toHaveLength(3);
     expect([...fixture.nativeElement.querySelectorAll('dd')].every((item: Element) => item.textContent === 'R$ 0,00')).toBe(true);
     expect(fixture.nativeElement.textContent).toContain('Nenhum lançamento neste período');
     expect(fixture.nativeElement.querySelector('.category-empty a').getAttribute('href')).toBe('#transactions');
+    expect(fixture.nativeElement.querySelector('table')).toBeNull();
   });
 
   it('keeps a balanced month with transactions distinct from an empty month', () => {
@@ -132,5 +139,54 @@ describe('MonthlyReportComponent', () => {
     const current = http.expectOne('/api/reports/monthly?month=11&year=2025');
     fixture.destroy();
     expect(current.cancelled).toBe(true);
+  });
+
+  it('shows each category with separate income and expenses and the monthly totals', () => {
+    initialize();
+    const rows = fixture.nativeElement.querySelectorAll('tbody tr');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].querySelector('th').textContent).toBe('Mercado');
+    expect([...rows[0].querySelectorAll('td')].map((cell: Element) => cell.textContent)).toEqual(['R$ 0,00', 'R$ 80,00']);
+    expect([...rows[1].querySelectorAll('td')].map((cell: Element) => cell.textContent)).toEqual(['R$ 1.000,00', 'R$ 0,00']);
+    expect(fixture.nativeElement.querySelector('tfoot').textContent).toContain('R$ 1.000,00');
+    expect(fixture.nativeElement.querySelector('tfoot').textContent).toContain('R$ 80,00');
+    expect(fixture.nativeElement.querySelector('caption').textContent).toContain('Novembro de 2025');
+    expect(fixture.nativeElement.querySelector('[role="region"]').getAttribute('tabindex')).toBe('0');
+  });
+
+  it('keeps categories with the same name separate and renders names as plain text with exact amounts', () => {
+    const category = { categoryId: 7, categoryName: '<img src=x onerror=alert(1)>', income: '9007199254740993.01', expenses: '0.30', transactionCount: 2 };
+    initialize({ ...summary, categories: [category, { ...category, categoryId: 8 }] });
+    const rows = fixture.nativeElement.querySelectorAll('tbody tr');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].querySelector('th').textContent).toBe(category.categoryName);
+    expect(rows[0].querySelector('img')).toBeNull();
+    expect(rows[0].textContent).toContain('R$ 9.007.199.254.740.993,01');
+    expect(rows[0].textContent).toContain('R$ 0,30');
+  });
+
+  it('replaces groups on period changes and refreshes renamed or removed categories', () => {
+    initialize(); change('month', '12'); apply();
+    expect(fixture.nativeElement.querySelector('table')).toBeNull();
+    finish({ ...summary, month: 12, categories: [{ ...summary.categories[0], categoryName: 'Alimentação' }] }, '12');
+    expect(fixture.nativeElement.querySelector('tbody').textContent).not.toContain('Salário');
+    change('year', '2026');
+    fixture.componentInstance.load();
+    finish({ ...summary, month: 12, categories: [{ ...summary.categories[0], categoryName: 'Mercado atualizado' }] }, '12');
+    expect(fixture.nativeElement.querySelector('tbody').textContent).toContain('Mercado atualizado');
+    expect(fixture.nativeElement.querySelector('#report-year').value).toBe('2026');
+    fixture.componentInstance.load();
+    finish({ ...summary, month: 12, income: '0.00', expenses: '0.00', balance: '0.00', transactionCount: 0, categories: [] }, '12');
+    expect(fixture.nativeElement.querySelector('table')).toBeNull();
+  });
+
+  it('hides category totals after a failed refresh and restores them on retry', () => {
+    initialize(); fixture.componentInstance.load();
+    http.expectOne('/api/reports/monthly?month=11&year=2025').flush({}, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('table')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Nenhum lançamento neste período');
+    fixture.nativeElement.querySelector('.ledger-notice button').click(); finish();
+    expect(fixture.nativeElement.querySelectorAll('tbody tr')).toHaveLength(2);
   });
 });

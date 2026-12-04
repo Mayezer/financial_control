@@ -1,6 +1,7 @@
 """Verifica F1-08 com API e PostgreSQL reais, isolados e com dados fictícios."""
 
 from datetime import datetime
+from decimal import Decimal
 import json
 import os
 import secrets
@@ -38,10 +39,16 @@ def main():
             return response.status, json.loads(body) if body else None
 
     def report(month, year, income, expenses, balance, count, base=proxy):
-        check(request(base, filters={"month": str(month), "year": str(year)}) == (200, {
+        status, result = request(base, filters={"month": str(month), "year": str(year)})
+        groups = result.pop("categories") if status == 200 else []
+        check((status, result) == (200, {
             "month": month, "year": year, "income": income, "expenses": expenses,
             "balance": balance, "transactionCount": count,
         }), f"Relatório {month:02d}/{year:04d}: entradas {income}, saídas {expenses}, saldo {balance}, {count} registros")
+        check(sum((Decimal(group["income"]) for group in groups), Decimal(0)) == Decimal(income)
+              and sum((Decimal(group["expenses"]) for group in groups), Decimal(0)) == Decimal(expenses)
+              and sum(group["transactionCount"] for group in groups) == count,
+              f"Grupos reconciliam com totais e contagem de {month:02d}/{year:04d}")
 
     with tempfile.NamedTemporaryFile(mode="w", prefix="financial-control-f108-", suffix=".env") as config:
         config.write("POSTGRES_DB=financial_control_test\nPOSTGRES_USER=financial_control_test\n"

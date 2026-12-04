@@ -6,6 +6,14 @@ export interface ReportPeriod {
   year: string;
 }
 
+export interface CategoryReport {
+  categoryId: number;
+  categoryName: string;
+  income: string;
+  expenses: string;
+  transactionCount: number;
+}
+
 export interface MonthlyReport {
   month: number;
   year: number;
@@ -13,6 +21,7 @@ export interface MonthlyReport {
   expenses: string;
   balance: string;
   transactionCount: number;
+  categories: CategoryReport[];
 }
 
 @Injectable({ providedIn: 'root' })

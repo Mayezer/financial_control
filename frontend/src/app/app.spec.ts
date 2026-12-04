@@ -48,6 +48,7 @@ describe('App', () => {
       http.expectOne('/api/transactions/context').flush({ today: '2026-12-04', timeZone: 'America/Sao_Paulo' });
       http.expectOne('/api/reports/monthly?month=12&year=2026').flush({
         month: 12, year: 2026, income: '1000.00', expenses: balance === '920.00' ? '80.00' : '0.00', balance, transactionCount: 2,
+        categories: [{ categoryId: 7, categoryName: balance === '920.00' ? 'Original' : 'Renomeada', income: '1000.00', expenses: balance === '920.00' ? '80.00' : '0.00', transactionCount: 2 }],
       });
       fixture.detectChanges();
     };
@@ -63,6 +64,7 @@ describe('App', () => {
     window.dispatchEvent(new HashChangeEvent('hashchange')); fixture.detectChanges();
     load('1000.00');
     expect(fixture.nativeElement.querySelectorAll('dd')[2].textContent).toBe('R$ 1.000,00');
+    expect(fixture.nativeElement.querySelector('tbody').textContent).toContain('Renomeada');
   });
 
   it('opens transactions directly and preserves the section when skipping to content', () => {
