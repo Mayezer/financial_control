@@ -12,21 +12,47 @@ final class ReceiptPdfReader {
         if (!original.mediaType().equals("application/pdf")) {
             throw new IllegalArgumentException("A leitura de texto exige um PDF validado.");
         }
-        try (var document = Loader.loadPDF(original.content(), "", null, null, IOUtils.createTempFileOnlyStreamCache())) {
+        org.apache.pdfbox.pdmodel.PDDocument document;
+        try {
+            document = Loader.loadPDF(original.content(), "", null, null, IOUtils.createTempFileOnlyStreamCache());
+        } catch (IOException | IllegalArgumentException error) {
+            throw new PdfFailure(Reason.INVALID_DOCUMENT);
+        }
+        try (document) {
             if (document.isEncrypted() || document.getNumberOfPages() < 1 || document.getNumberOfPages() > 10) {
-                throw new IOException("PDF fora dos limites de leitura.");
+                throw new PdfFailure(Reason.INVALID_DOCUMENT);
             }
             var stripper = new PDFTextStripper();
             stripper.setSortByPosition(true);
             stripper.setLineSeparator("\n");
-            String text = stripper.getText(document);
+            String text;
+            try {
+                text = stripper.getText(document);
+            } catch (IOException | IllegalArgumentException error) {
+                throw new PdfFailure(Reason.INVALID_DOCUMENT);
+            }
             return new Result(originalId, original.filename(), original.sha256(), text.isBlank(),
                     ReceiptFieldCandidates.locate(text));
-        } catch (IOException | IllegalArgumentException error) {
+        } catch (PdfFailure error) {
+            throw error;
+        } catch (IllegalArgumentException error) {
+            throw new PdfFailure(Reason.INVALID_DOCUMENT);
+        } catch (IOException error) {
             // Mensagens do parser podem conter dados do comprovante.
-            throw new IOException("Não foi possível ler o texto do PDF.");
+            throw new PdfFailure(Reason.READ_FAILED);
         }
     }
 
     record Result(UUID originalId, String filename, String sha256, boolean requiresOcr, ReceiptFieldCandidates fields) {}
+
+    enum Reason { INVALID_DOCUMENT, READ_FAILED }
+
+    static final class PdfFailure extends IOException {
+        final Reason reason;
+
+        PdfFailure(Reason reason) {
+            super("Não foi possível ler o texto do PDF.");
+            this.reason = reason;
+        }
+    }
 }
