@@ -17,7 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 final class ReceiptFileValidator {
     static final long MAX_FILE_BYTES = 10 * 1024 * 1024;
     static final long MAX_BATCH_BYTES = 50 * 1024 * 1024;
-    private static final long MAX_PIXELS = 20_000_000;
+    static final long MAX_PIXELS = 20_000_000;
 
     static ValidatedFile validate(MultipartFile file, int position) throws IOException {
         var name = file.getOriginalFilename();

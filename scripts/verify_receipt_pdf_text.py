@@ -58,7 +58,8 @@ def main():
                     "--mount", f"type=bind,source={CORPUS / 'samples'},target=/samples,readonly",
                     "--mount", f"type=bind,source={fixtures},target=/references,readonly",
                     "--env", "RECEIPT_PDF_REFERENCES=/references/expected.tsv",
-                    IMAGE, "mvn", "-B", "-ntp", "-o", "test",
+                    IMAGE, "mvn", "-B", "-ntp", "-o", "clean", "test",
+                    "-Dtest=ReceiptPdfReaderTest,ReceiptUploadTest,ReportControllerTest,TransactionControllerTest",
                 ], check=True, stdout=log, stderr=subprocess.STDOUT, timeout=300)
             subprocess.run(["docker", "cp", f"{container}:/workspace/target/surefire-reports", str(OUTPUT / "java")],
                            check=True, capture_output=True, timeout=30)
@@ -90,15 +91,15 @@ def main():
 main{max-width:1050px;margin:40px auto;padding:28px;background:white;border-radius:16px}
 h1{line-height:1.2}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:12px;border-bottom:1px solid #dce6e1}
 a{color:#126146}section{overflow:auto}.note{background:#eef6f2;padding:16px;border-radius:8px}</style>
-<main><h1>F2-04 — Leitura de PDF textual</h1><p class="note">RESULT — suíte Java completa aprovada tecnicamente.
-Somente arquivos fictícios. Aguardando aprovação do responsável antes do 13º commit e envio ao GitHub.</p>
+<main><h1>F2-04 — Leitura de PDF textual</h1><p class="note">RESULT — suíte F2-04 aprovada tecnicamente.
+Somente arquivos fictícios. O 13º commit, 33e5721, já foi aprovado e enviado ao GitHub.</p>
 <p>As classes reais do backend leram S01 e S05 e compararam os campos com o gabarito aprovado.
 No S05, o total pago de R$ 80,00 prevalece sobre subtotal, dinheiro recebido e troco.
 O PDF digitalizado S02 indicou necessidade de OCR.</p>
 <section aria-label="Comparação dos campos lidos"><table><thead><tr><th>Caso</th><th>Origem</th><th>Emissão</th>
 <th>Total localizado</th><th>Emissor</th></tr></thead><tbody>TABLE</tbody></table></section>
 <p>Os candidatos mantêm seu texto original. A validação de calendário, BRL e ambiguidade será integrada em F2-06.
-O leitor preserva UUID, nome e SHA-256 do documento. OCR, andamento dos lotes e XLSX seguem no FSD.</p>
+O leitor preserva UUID, nome e SHA-256 do documento. A suíte completa com OCR usa scripts/verify_receipt_ocr.py.</p>
 <p><a href="evidence.json">Evidência sanitizada</a> · <a href="report.md">Relatório</a></p></main></html>"""
     (OUTPUT / "index.html").write_text(page.replace("RESULT", f"{totals['tests']}/{totals['tests']}").replace("TABLE", table))
     print(f"PASSOU: Java {totals['tests']}/{totals['tests']}; S01/S05 conferidos; S02 requer OCR. Serviços preservados.")
