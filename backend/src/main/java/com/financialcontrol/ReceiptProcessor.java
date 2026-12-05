@@ -3,6 +3,7 @@ package com.financialcontrol;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.List;
 import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -27,20 +28,26 @@ public class ReceiptProcessor {
     private final TransactionTemplate transactions;
     private final Clock clock;
     private final ReceiptValidator validator;
+    private final ReceiptSpreadsheet spreadsheets;
     private final Duration deadline;
     private final java.util.concurrent.ExecutorService reader = Executors.newVirtualThreadPerTaskExecutor();
     private volatile boolean ready;
 
     @Autowired
-    public ReceiptProcessor(JdbcTemplate jdbc, TransactionTemplate transactions, Clock clock) {
-        this(jdbc, transactions, clock, Duration.ofMinutes(10));
+    public ReceiptProcessor(JdbcTemplate jdbc, TransactionTemplate transactions, Clock clock, ReceiptSpreadsheet spreadsheets) {
+        this(jdbc, transactions, clock, spreadsheets, Duration.ofMinutes(10));
     }
 
     ReceiptProcessor(JdbcTemplate jdbc, TransactionTemplate transactions, Clock clock, Duration deadline) {
+        this(jdbc, transactions, clock, new ReceiptSpreadsheet(), deadline);
+    }
+
+    ReceiptProcessor(JdbcTemplate jdbc, TransactionTemplate transactions, Clock clock, ReceiptSpreadsheet spreadsheets, Duration deadline) {
         this.jdbc = jdbc;
         this.transactions = transactions;
         this.clock = clock;
         this.validator = new ReceiptValidator(clock);
+        this.spreadsheets = spreadsheets;
         this.deadline = deadline;
     }
 
@@ -91,24 +98,49 @@ public class ReceiptProcessor {
         return transactions.execute(tx -> {
             var ids = jdbc.query("""
                     SELECT b.id FROM finance.receipt_batches b
-                    WHERE b.status = 'WAITING' AND b.upload_confirmed_at IS NOT NULL AND b.originals_expire_at > ?
-                      AND NOT EXISTS (SELECT 1 FROM finance.receipt_attempts a WHERE a.batch_id = b.id)
-                      AND (SELECT count(*) FROM finance.receipt_originals o
-                           WHERE o.batch_id = b.id AND o.content IS NOT NULL) = b.file_count
+                    WHERE b.status = 'WAITING' AND b.upload_confirmed_at IS NOT NULL AND (
+                      (b.originals_expire_at > ?
+                       AND NOT EXISTS (SELECT 1 FROM finance.receipt_attempts a WHERE a.batch_id = b.id)
+                       AND (SELECT count(*) FROM finance.receipt_originals o
+                            WHERE o.batch_id = b.id AND o.content IS NOT NULL) = b.file_count)
+                      OR EXISTS (SELECT 1 FROM finance.receipt_attempts a WHERE a.batch_id = b.id
+                                 AND a.status = 'VALIDATED' AND a.stage = 'AWAITING_PUBLICATION'))
                     ORDER BY b.upload_confirmed_at, b.id LIMIT 1 FOR UPDATE SKIP LOCKED
                     """, (row, index) -> (UUID) row.getObject("id"), Timestamp.from(clock.instant()));
             if (ids.isEmpty()) return null;
-            var attempt = new Attempt(UUID.randomUUID(), ids.getFirst());
-            jdbc.update("""
-                    INSERT INTO finance.receipt_attempts (id, batch_id, status, stage, started_at)
-                    VALUES (?, ?, 'PROCESSING', 'READING_VALIDATING', ?)
-                    """, attempt.id(), attempt.batchId(), Timestamp.from(clock.instant()));
+            var validated = jdbc.query("""
+                    SELECT id FROM finance.receipt_attempts WHERE batch_id = ?
+                      AND status = 'VALIDATED' AND stage = 'AWAITING_PUBLICATION' FOR UPDATE
+                    """, (row, index) -> (UUID) row.getObject("id"), ids.getFirst());
+            var attempt = new Attempt(validated.isEmpty() ? UUID.randomUUID() : validated.getFirst(), ids.getFirst());
+            if (validated.isEmpty()) {
+                jdbc.update("""
+                        INSERT INTO finance.receipt_attempts (id, batch_id, status, stage, started_at)
+                        VALUES (?, ?, 'PROCESSING', 'READING_VALIDATING', ?)
+                        """, attempt.id(), attempt.batchId(), Timestamp.from(clock.instant()));
+            } else {
+                jdbc.update("""
+                        UPDATE finance.receipt_attempts SET status = 'PROCESSING', stage = 'GENERATING',
+                            finished_at = NULL, original_id = NULL, cause = NULL, action = 'NONE' WHERE id = ?
+                        """, attempt.id());
+            }
             jdbc.update("UPDATE finance.receipt_batches SET status = 'PROCESSING' WHERE id = ?", attempt.batchId());
             return attempt;
         });
     }
 
     void read(Attempt attempt) {
+        if ("GENERATING".equals(jdbc.queryForObject("SELECT stage FROM finance.receipt_attempts WHERE id = ?", String.class, attempt.id()))) {
+            var documents = jdbc.query("""
+                    SELECT o.id, o.filename, o.sha256, d.emission_date, d.amount, d.issuer_name
+                    FROM finance.receipt_attempt_documents d JOIN finance.receipt_originals o ON o.id = d.original_id
+                    WHERE d.attempt_id = ? AND o.batch_id = ? ORDER BY o.position
+                    """, (row, index) -> new ReceiptValidator.Result((UUID) row.getObject("id"), row.getString("filename"),
+                            row.getString("sha256"), new ReceiptValidator.Fields(row.getDate("emission_date").toLocalDate(),
+                            row.getBigDecimal("amount"), row.getString("issuer_name")), List.of()), attempt.id(), attempt.batchId());
+            export(attempt, documents);
+            return;
+        }
         var originals = jdbc.query("SELECT id FROM finance.receipt_originals WHERE batch_id = ? ORDER BY position",
                 (row, index) -> (UUID) row.getObject("id"), attempt.batchId());
         var results = new ArrayList<ReceiptValidator.Result>();
@@ -155,8 +187,72 @@ public class ReceiptProcessor {
             }
         }
         var batch = new ReceiptValidator.BatchResult(results);
-        finish(attempt, batch.eligibleForExport() ? "VALIDATED" : "FAILED",
-                batch.eligibleForExport() ? null : "DOCUMENT_REJECTED", batch.action().name());
+        if (batch.eligibleForExport()) export(attempt, batch.exportDocuments());
+        else finish(attempt, "FAILED", "DOCUMENT_REJECTED", batch.action().name());
+    }
+
+    private boolean stage(Attempt attempt, String stage) {
+        return Boolean.TRUE.equals(transactions.execute(tx -> {
+            if (Thread.currentThread().isInterrupted() || !lockActive(attempt)) return false;
+            jdbc.update("UPDATE finance.receipt_attempts SET stage = ?, original_id = NULL WHERE id = ?", stage, attempt.id());
+            return true;
+        }));
+    }
+
+    void export(Attempt attempt, List<ReceiptValidator.Result> documents) {
+        if (!stage(attempt, "GENERATING")) return;
+        byte[] content;
+        try {
+            content = spreadsheets.generate(documents);
+        } catch (ReceiptSpreadsheet.ExportFailure error) {
+            transactions.executeWithoutResult(tx -> {
+                if (!lockActive(attempt)) return;
+                jdbc.update("UPDATE finance.receipt_attempts SET original_id = ? WHERE id = ?", error.originalId, attempt.id());
+                jdbc.update("""
+                        INSERT INTO finance.receipt_attempt_issues (attempt_id, original_id, field, code, failure_type, message)
+                        VALUES (?, ?, ?, ?, 'CONTENT', ?)
+                        """, attempt.id(), error.originalId, error.issue.field().name(), error.issue.code(), error.issue.message());
+                finish(attempt, "FAILED", "DOCUMENT_REJECTED", "NEW_UPLOAD");
+            });
+            return;
+        } catch (java.io.IOException | RuntimeException error) {
+            finish(attempt, "FAILED", "XLSX_GENERATION_FAILED", "REPROCESS");
+            return;
+        }
+        if (!stage(attempt, "PUBLISHING")) return;
+        try {
+            publish(attempt, content);
+        } catch (RuntimeException error) {
+            finish(attempt, "FAILED", "XLSX_PUBLICATION_FAILED", "REPROCESS");
+        }
+    }
+
+    void publish(Attempt attempt, byte[] content) {
+        transactions.executeWithoutResult(tx -> {
+            if (Thread.currentThread().isInterrupted() || !lockActive(attempt)) return;
+            int count = jdbc.queryForObject("""
+                    SELECT count(*) FROM finance.receipt_attempt_documents d
+                    JOIN finance.receipt_originals o ON o.id = d.original_id
+                    WHERE d.attempt_id = ? AND o.batch_id = ? AND d.emission_date IS NOT NULL
+                      AND d.amount IS NOT NULL AND d.issuer_name IS NOT NULL
+                      AND NOT EXISTS (SELECT 1 FROM finance.receipt_attempt_issues i WHERE i.attempt_id = d.attempt_id)
+                    """, Integer.class, attempt.id(), attempt.batchId());
+            if (count != jdbc.queryForObject("SELECT file_count FROM finance.receipt_batches WHERE id = ?", Integer.class, attempt.batchId())) {
+                throw new IllegalStateException("Lote incompleto para publicação.");
+            }
+            var publishedAt = clock.instant();
+            jdbc.update("""
+                    INSERT INTO finance.receipt_spreadsheets
+                        (batch_id, attempt_id, content, sha256, size_bytes, document_count, published_at, expires_at)
+                    VALUES (?, ?, ?, encode(sha256(?), 'hex'), ?, ?, ?, ?)
+                    """, attempt.batchId(), attempt.id(), content, content, content.length, count,
+                    Timestamp.from(publishedAt), Timestamp.from(publishedAt.plus(Duration.ofDays(7))));
+            jdbc.update("""
+                    UPDATE finance.receipt_attempts SET status = 'COMPLETED', stage = 'PUBLISHING',
+                        finished_at = ?, original_id = NULL, cause = NULL, action = 'NONE' WHERE id = ?
+                    """, Timestamp.from(publishedAt), attempt.id());
+            jdbc.update("UPDATE finance.receipt_batches SET status = 'COMPLETED' WHERE id = ?", attempt.batchId());
+        });
     }
 
     private boolean lockActive(Attempt attempt) {
@@ -181,7 +277,12 @@ public class ReceiptProcessor {
 
     private void diagnostic(Attempt attempt, String cause) {
         LoggerFactory.getLogger(ReceiptProcessor.class).warn(
-                "receipt_attempt={} stage=READING_VALIDATING cause={}", attempt == null ? "none" : attempt.id(), cause);
+                "receipt_attempt={} stage={} cause={}", attempt == null ? "none" : attempt.id(),
+                switch (cause) {
+                    case "XLSX_GENERATION_FAILED" -> "GENERATING";
+                    case "XLSX_PUBLICATION_FAILED" -> "PUBLISHING";
+                    default -> "COORDINATING";
+                }, cause);
     }
 
     @PreDestroy

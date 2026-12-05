@@ -80,7 +80,8 @@ def main():
                 subprocess.run(["docker", "run", "--name", name, *common,
                                 "--env", "RECEIPT_PDF_REFERENCES=/references/pdf.tsv",
                                 "--env", "RECEIPT_OCR_REFERENCES=/references/ocr.tsv",
-                                BUILD_IMAGE, "mvn", "-B", "-ntp", "-o", "test"],
+                                BUILD_IMAGE, "mvn", "-B", "-ntp", "-o",
+                                "-Dtest=*Test,!ReceiptSpreadsheetIntegrationTest", "clean", "test"],
                                check=True, stdout=log, stderr=subprocess.STDOUT, timeout=360)
             subprocess.run(["docker", "cp", f"{name}:/workspace/target/surefire-reports", str(OUTPUT / "java")],
                            check=True, capture_output=True, timeout=30)

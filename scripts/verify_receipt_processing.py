@@ -117,8 +117,8 @@ def main():
         try:
             print('Compilando e subindo F2-07 em Compose isolado…', flush=True)
             run('up', '--build', '-d', '--wait', '--wait-timeout', '180')
-            check(sql('SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank') == '1\n2\n3\n4\n5\n6\n7',
-                  'Migrações V1–V7 aplicadas uma vez com PostgreSQL real')
+            check(sql('SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank') == '1\n2\n3\n4\n5\n6\n7\n8',
+                  'Migrações V1–V8 aplicadas uma vez com PostgreSQL real')
             bindings = json.loads(subprocess.check_output(['docker', 'inspect', f'{project}-frontend-1'], text=True))[0]['NetworkSettings']['Ports']
             check(all(binding['HostIp'] == '127.0.0.1' for entries in bindings.values() if entries for binding in entries),
                   'Instância fictícia restrita ao loopback')
@@ -144,9 +144,9 @@ def main():
                 check(True, 'Índice PostgreSQL recusa segunda tentativa ativa do mesmo lote')
             valid = wait_batch(valid_id, terminal, 'Leitura dos três formatos termina com resultados persistidos')
             restore()
-            check(valid['status'] == 'WAITING' and valid['attempts'][0]['status'] == 'VALIDATED'
-                  and valid['attempts'][0]['stage'] == 'AWAITING_PUBLICATION' and valid['attempts'][0]['processed'] == 3,
-                  'Leitura válida aguarda publicação sem marcar Concluído')
+            check(valid['status'] == 'COMPLETED' and valid['attempts'][0]['status'] == 'COMPLETED'
+                  and valid['attempts'][0]['stage'] == 'PUBLISHING' and valid['attempts'][0]['processed'] == 3,
+                  'Leitura válida conclui somente com planilha completa publicada')
             check(sql(f"SELECT count(*) FROM finance.receipt_attempt_documents WHERE attempt_id='{attempt['id']}' AND emission_date IS NOT NULL AND amount > 0 AND issuer_name IS NOT NULL") == '3',
                   'Três conjuntos de campos tipados e exatos persistidos internamente')
             check('issuerName' not in json.dumps(valid) and 'emissionDate' not in json.dumps(valid) and 'content' not in json.dumps(valid),
@@ -215,8 +215,8 @@ def main():
                   'Reinícios preservam tentativas anteriores, resultados, problemas e prazos')
             check(request(path='/transactions')[1] == ledger and request(path='/reports/monthly?month=11&year=2025')[1] == financial,
                   'Processamento, falhas e reinícios preservam extrato e relatório financeiro')
-            check(sql("SELECT count(*) FROM finance.receipt_batches WHERE status='COMPLETED'") == '0',
-                  'Nenhum lote é Concluído antes da publicação XLSX em F2-08')
+            check(sql("SELECT count(*) FROM finance.receipt_batches WHERE status='COMPLETED'") == '1',
+                  'Somente o lote com planilha publicada fica Concluído')
             check(hashlib.sha256((ROOT / '.vscode/settings.json').read_bytes()).hexdigest() == personal_hash,
                   'Configuração pessoal preservada')
             services_after = subprocess.check_output(['docker', 'ps', '--format', '{{.ID}}'], text=True).splitlines()
@@ -238,7 +238,7 @@ def main():
                 f'<p><a href="{evidence["frontendUrl"]}">Abrir aplicação fictícia para revisão</a></p><ul>'
                 + ''.join('<li>' + html.escape(result) + '</li>' for result in RESULTS)
                 + '</ul><p><a href="evidence.json">Evidência</a> · <a href="report.md">Relatório</a></p>'
-                '<p>Leitura válida aguarda F2-08; nenhum download publicado. Testes aguardam aprovação antes do 16º commit/push.</p></html>')
+                '<p>Leitura válida publica a planilha completa conforme F2-08. Testes aguardam aprovação antes do 16º commit/push.</p></html>')
             success = True
             print(f"PASSOU: {len(RESULTS)}/{len(RESULTS)}; revisão {evidence['frontendUrl']}", flush=True)
         finally:

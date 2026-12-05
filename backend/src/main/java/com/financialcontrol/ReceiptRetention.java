@@ -42,5 +42,11 @@ public class ReceiptRetention {
         } catch (DataAccessException error) {
             LoggerFactory.getLogger(ReceiptRetention.class).warn("receipt_original_cleanup_failed; retry_in_one_hour");
         }
+        try {
+            jdbc.update("UPDATE finance.receipt_spreadsheets SET content = NULL WHERE expires_at <= ? AND content IS NOT NULL",
+                    Timestamp.from(clock.instant()));
+        } catch (DataAccessException error) {
+            LoggerFactory.getLogger(ReceiptRetention.class).warn("receipt_spreadsheet_cleanup_failed; retry_in_one_hour");
+        }
     }
 }

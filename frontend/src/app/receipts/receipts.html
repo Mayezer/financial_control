@@ -6,7 +6,7 @@
 <section class="transaction-panel receipt-upload" aria-labelledby="receipt-upload-title">
   <h2 id="receipt-upload-title">Enviar comprovantes</h2>
   <p id="receipt-limits">PDF, JPG/JPEG ou PNG. De 1 a 10 arquivos, até 10 MiB por arquivo e 50 MiB por lote. PDFs com até 10 páginas e imagens com até 20 milhões de pixels.</p>
-  <p class="field-hint">Envie um comprovante por arquivo. Os originais ficam disponíveis por sete dias após a confirmação. A leitura começa automaticamente; a geração da planilha será disponibilizada na próxima etapa.</p>
+  <p class="field-hint">Envie um comprovante por arquivo. A leitura começa automaticamente. Os originais ficam disponíveis por sete dias após o envio; a planilha completa, por sete dias após sua publicação.</p>
   <form (submit)="upload($event, receiptInput)" [attr.aria-busy]="saving()">
     <label for="receipt-files">Arquivos do lote</label>
     <input #receiptInput id="receipt-files" type="file" multiple accept=".pdf,.jpg,.jpeg,.png"
@@ -49,6 +49,17 @@
           } @else {
             <p class="field-error">Originais expirados. Envie os arquivos novamente.</p>
           }
+          @if (batch.status === 'COMPLETED' && batch.spreadsheet; as spreadsheet) {
+            @if (spreadsheet.available) {
+              <p class="success-notice">Planilha disponível até {{ date(spreadsheet.expiresAt) }}</p>
+              <button type="button" class="primary-button" (click)="download(batch)" [disabled]="!!downloading()">
+                {{ downloading() === batch.id ? 'Baixando planilha…' : 'Baixar planilha XLSX' }}
+              </button>
+            } @else {
+              <p class="field-error">Planilha expirada. Envie um novo lote para gerar outra.</p>
+            }
+          }
+          @if (downloadError()?.batchId === batch.id) { <p class="field-error" role="alert">{{ downloadError()?.message }}</p> }
           <ol class="receipt-selection">
             @for (file of batch.files; track file.id) { <li>{{ file.filename }} <span>{{ size(file.sizeBytes) }} · {{ file.pageCount }} página(s)</span></li> }
           </ol>
@@ -59,9 +70,15 @@
               @if (attempt.finishedAt) { <p class="field-hint">Término {{ date(attempt.finishedAt) }}</p> }
               <p>{{ attempt.processed }} de {{ batch.files.length }} documento(s) conferido(s).</p>
               @if (attempt.status === 'PROCESSING') {
-                <p role="status">Lendo e validando: {{ filename(batch, attempt.originalId) }}. Atualização automática a cada dois segundos.</p>
+                @if (attempt.stage === 'GENERATING' || attempt.stage === 'PUBLISHING') {
+                  <p role="status">{{ attempt.stage === 'GENERATING' ? 'Gerando a planilha completa…' : 'Confirmando a publicação da planilha…' }} Atualização automática a cada dois segundos.</p>
+                } @else {
+                  <p role="status">Lendo e validando: {{ filename(batch, attempt.originalId) }}. Atualização automática a cada dois segundos.</p>
+                }
               } @else if (attempt.status === 'VALIDATED') {
-                <p class="success-notice">Leitura validada. Aguardando geração e publicação da planilha, disponível na próxima etapa.</p>
+                <p role="status">Leitura validada. Aguardando geração e publicação da planilha.</p>
+              } @else if (attempt.status === 'COMPLETED') {
+                <p class="success-notice">Planilha completa publicada.</p>
               } @else {
                 @if (attempt.issues.length) {
                   <ul>

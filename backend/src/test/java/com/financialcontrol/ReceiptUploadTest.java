@@ -137,7 +137,7 @@ class ReceiptUploadTest {
         when(row.getLong("total_bytes")).thenReturn(5L);
         when(row.getTimestamp("upload_confirmed_at")).thenReturn(Timestamp.from(Instant.parse("2026-12-05T12:00:00Z")));
         when(row.getTimestamp("originals_expire_at")).thenReturn(Timestamp.from(Instant.parse("2026-12-12T12:00:00Z")));
-        when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<RowMapper<ReceiptBatchController.Original>>any(), eq(id)))
+        when(jdbc.query(contains("FROM finance.receipt_originals WHERE"), org.mockito.ArgumentMatchers.<RowMapper<ReceiptBatchController.Original>>any(), eq(id)))
                 .thenReturn(List.of(new ReceiptBatchController.Original(UUID.randomUUID(), 1, "synthetic.pdf", "application/pdf", 5, "a".repeat(64), 1, true)));
         when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<RowMapper<ReceiptBatchController.Batch>>any()))
                 .thenAnswer(call -> List.of(call.<RowMapper<ReceiptBatchController.Batch>>getArgument(1).mapRow(row, 0)));

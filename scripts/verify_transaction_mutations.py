@@ -55,7 +55,7 @@ def main():
         try:
             print("Compilando e subindo F1-07 em ambiente isolado…", flush=True)
             run("up", "--build", "-d", "--wait", "--wait-timeout", "180")
-            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5\n6\n7",
+            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5\n6\n7\n8",
                   "Migrações V1 a V5 aplicadas em banco vazio")
             first = request(method="POST", path="/categories", payload={"name": "Alimentação"})[1]["id"]
             second = request(method="POST", path="/categories", payload={"name": "Transporte"})[1]["id"]

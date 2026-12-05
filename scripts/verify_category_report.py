@@ -77,7 +77,7 @@ def main():
             run("up", "--build", "-d", "--wait", "--wait-timeout", "180")
             report(11, 2025, {})
             report(11, 2025, {}, direct)
-            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5\n6\n7",
+            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5\n6\n7\n8",
                   "F1-09 reutiliza esquema existente, sem migração ou categorias iniciais")
 
             def category(name):

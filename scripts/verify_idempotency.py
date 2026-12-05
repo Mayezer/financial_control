@@ -74,8 +74,8 @@ def main():
         try:
             print("Compilando e subindo F1-05 em ambiente isolado…", flush=True)
             run("up", "--build", "-d", "--wait", "--wait-timeout", "180")
-            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5\n6\n7",
-                  "Migrações V1/V2/V3/V4/V5/V6/V7 aplicadas uma vez em banco novo")
+            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5\n6\n7\n8",
+                  "Migrações V1/V2/V3/V4/V5/V6/V7/V8 aplicadas uma vez em banco novo")
 
             # Executa a mesma V4 sobre uma tabela V3 com dados fictícios anteriores.
             sql("ALTER TABLE finance.transactions DROP COLUMN request_id; "

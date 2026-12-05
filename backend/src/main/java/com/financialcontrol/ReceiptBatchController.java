@@ -10,12 +10,15 @@ import java.util.UUID;
 
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -43,6 +46,36 @@ public class ReceiptBatchController {
                 """, (row, index) -> batch((UUID) row.getObject("id"), row.getString("status"), row.getLong("total_bytes"),
                         row.getTimestamp("upload_confirmed_at").toInstant(), row.getTimestamp("originals_expire_at").toInstant()));
         return new BatchList(batches, clock.getZone().getId());
+    }
+
+    @GetMapping("/{id}/spreadsheet")
+    public ResponseEntity<?> download(@PathVariable UUID id) {
+        // Local-only access follows F1-01; no alternate filesystem or draft-result route is exposed.
+        var results = jdbc.query("""
+                SELECT b.status, s.content, s.expires_at, a.status AS attempt_status
+                FROM finance.receipt_batches b LEFT JOIN finance.receipt_spreadsheets s ON s.batch_id = b.id
+                LEFT JOIN finance.receipt_attempts a ON a.id = s.attempt_id
+                WHERE b.id = ? AND b.upload_confirmed_at IS NOT NULL
+                """, (row, index) -> new Download(row.getString("status"), row.getString("attempt_status"), row.getBytes("content"),
+                        row.getTimestamp("expires_at") == null ? null : row.getTimestamp("expires_at").toInstant()), id);
+        if (results.isEmpty()) return downloadError(404, "Lote não encontrado.");
+        var result = results.getFirst();
+        if (!result.status().equals("COMPLETED") || !"COMPLETED".equals(result.attemptStatus()) || result.expiresAt() == null) {
+            return downloadError(409, "A planilha só fica disponível após a conclusão de todo o lote.");
+        }
+        if (!clock.instant().isBefore(result.expiresAt())) {
+            return downloadError(410, "Planilha expirada. Envie um novo lote para gerar outra.");
+        }
+        if (result.content() == null) return downloadError(503, "Não foi possível acessar a planilha. Atualize a lista e tente novamente.");
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"comprovantes-" + id + ".xlsx\"")
+                .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .contentLength(result.content().length).body(result.content());
+    }
+
+    private ResponseEntity<UploadError> downloadError(int status, String message) {
+        return ResponseEntity.status(status).header(HttpHeaders.CACHE_CONTROL, "no-store").body(new UploadError(message, null));
     }
 
     @PostMapping(consumes = "multipart/form-data")
@@ -110,7 +143,15 @@ public class ReceiptBatchController {
                             (UUID) row.getObject("original_id"), row.getString("cause"), row.getString("action"),
                             row.getInt("processed"), issues);
                 }, id);
-        return new Batch(id, status, totalBytes, confirmedAt, expiresAt, available, files, attempts);
+        var spreadsheets = jdbc.query("""
+                SELECT s.published_at, s.expires_at, s.size_bytes, s.sha256, s.content IS NOT NULL AS stored
+                FROM finance.receipt_spreadsheets s JOIN finance.receipt_attempts a ON a.id = s.attempt_id
+                WHERE s.batch_id = ? AND a.status = 'COMPLETED'
+                """, (row, index) -> new Spreadsheet(row.getTimestamp("published_at").toInstant(),
+                        row.getTimestamp("expires_at").toInstant(), row.getInt("size_bytes"), row.getString("sha256"),
+                        status.equals("COMPLETED") && row.getBoolean("stored") && clock.instant().isBefore(row.getTimestamp("expires_at").toInstant())), id);
+        return new Batch(id, status, totalBytes, confirmedAt, expiresAt, available, files, attempts,
+                spreadsheets.isEmpty() ? null : spreadsheets.getFirst());
     }
 
     @ExceptionHandler(ReceiptFileValidator.InvalidUpload.class)
@@ -119,13 +160,18 @@ public class ReceiptBatchController {
     }
 
     @ExceptionHandler({DataAccessException.class, TransactionException.class, IOException.class})
-    public ResponseEntity<UploadError> unavailable() {
-        return ResponseEntity.status(503).body(new UploadError("Não foi possível confirmar o envio. Atualize a lista antes de enviar novamente.", null));
+    public ResponseEntity<UploadError> unavailable(jakarta.servlet.http.HttpServletRequest request) {
+        return ResponseEntity.status(503).header(HttpHeaders.CACHE_CONTROL, "no-store").body(new UploadError(
+                request.getMethod().equals("POST")
+                    ? "Não foi possível confirmar o envio. Atualize a lista antes de enviar novamente."
+                    : "Não foi possível consultar os comprovantes. Confira os serviços locais e tente novamente.", null));
     }
 
     public record BatchList(List<Batch> batches, String timeZone) {}
     public record Batch(UUID id, String status, long totalBytes, Instant uploadConfirmedAt, Instant originalsExpireAt,
-            boolean originalsAvailable, List<Original> files, List<Attempt> attempts) {}
+            boolean originalsAvailable, List<Original> files, List<Attempt> attempts, Spreadsheet spreadsheet) {}
+    public record Spreadsheet(Instant publishedAt, Instant expiresAt, int sizeBytes, String sha256, boolean available) {}
+    private record Download(String status, String attemptStatus, byte[] content, Instant expiresAt) {}
     public record Attempt(UUID id, String status, String stage, Instant startedAt, Instant finishedAt,
             UUID originalId, String cause, String action, int processed, List<AttemptIssue> issues) {}
     public record AttemptIssue(UUID originalId, String field, String code, String failureType, String message) {}

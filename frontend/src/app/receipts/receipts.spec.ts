@@ -9,7 +9,7 @@ describe('Receipts', () => {
   const saved: ReceiptBatch = {
     id: 'synthetic-batch', status: 'WAITING', totalBytes: 500,
     uploadConfirmedAt: '2026-12-05T12:00:00Z', originalsExpireAt: '2026-12-12T12:00:00Z', originalsAvailable: true,
-    attempts: [],
+    attempts: [], spreadsheet: null,
     files: [{ id: 'synthetic-file', position: 1, filename: '<script>fake</script>.pdf', mediaType: 'application/pdf',
       sizeBytes: 500, pageCount: 1, sha256: 'a'.repeat(64), stored: true }],
   };
@@ -115,7 +115,7 @@ describe('Receipts', () => {
     http.expectNone((request) => request.method === 'POST');
   });
 
-  it('polls active attempts without hiding progress and stops after validation or destruction', () => {
+  it('polls reading and legacy validated attempts until publication or destruction', () => {
     vi.useFakeTimers();
     try {
       const fixture = setup([{ ...saved, status: 'PROCESSING', attempts: [attempt] }]);
@@ -130,12 +130,98 @@ describe('Receipts', () => {
       expect(fixture.nativeElement.textContent).toContain('Leitura validada. Aguardando geração');
       expect(fixture.nativeElement.textContent).not.toContain('Concluído');
       expect(fixture.nativeElement.querySelector('a[download]')).toBeNull();
-      vi.advanceTimersByTime(4000);
+      vi.advanceTimersByTime(2000);
+      http.expectOne('/api/receipt-batches').flush({ batches: [{ ...saved, status: 'COMPLETED',
+        attempts: [{ ...attempt, status: 'COMPLETED', stage: 'PUBLISHING', processed: 1 }],
+        spreadsheet: { publishedAt: '2026-12-05T12:00:02Z', expiresAt: '2026-12-12T12:00:02Z',
+          sizeBytes: 5000, sha256: 'b'.repeat(64), available: true } }], timeZone: 'America/Sao_Paulo' });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Concluído');
+      expect(fixture.nativeElement.textContent).toContain('Baixar planilha XLSX');
+      vi.advanceTimersByTime(2000);
       http.expectNone('/api/receipt-batches');
       fixture.destroy();
       vi.advanceTimersByTime(2000);
       http.expectNone('/api/receipt-batches');
     } finally { vi.useRealTimers(); }
+  });
+
+  function completed(): ReceiptBatch {
+    return { ...saved, status: 'COMPLETED', originalsAvailable: false,
+      attempts: [{ ...attempt, status: 'COMPLETED', stage: 'PUBLISHING', processed: 1 }],
+      spreadsheet: { publishedAt: '2026-12-05T12:00:02Z', expiresAt: '2026-12-12T12:00:02Z',
+        sizeBytes: 5000, sha256: 'b'.repeat(64), available: true } };
+  }
+
+  it('downloads the complete workbook once even when originals expired', () => {
+    const fixture = setup([completed()]);
+    const create = vi.fn(() => 'blob:synthetic');
+    const revoke = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL: create, revokeObjectURL: revoke });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      const component = fixture.componentInstance;
+      component.download(completed());
+      component.download(completed());
+      const request = http.expectOne('/api/receipt-batches/synthetic-batch/spreadsheet');
+      expect(request.request.responseType).toBe('blob');
+      expect(component.downloading()).toBe('synthetic-batch');
+      const blob = new Blob(['synthetic XLSX']);
+      request.flush(blob);
+      expect(create).toHaveBeenCalledWith(blob);
+      expect(click).toHaveBeenCalledOnce();
+      expect(revoke).toHaveBeenCalledWith('blob:synthetic');
+      expect(component.downloading()).toBe('');
+      expect(fixture.nativeElement.textContent).toContain('Planilha disponível até');
+    } finally { click.mockRestore(); vi.unstubAllGlobals(); }
+  });
+
+  it('hides an expired workbook and never requests downloads for incomplete batches', () => {
+    const batch = completed();
+    batch.spreadsheet!.available = false;
+    const fixture = setup([batch, saved]);
+    fixture.componentInstance.download(batch);
+    fixture.componentInstance.download(saved);
+    expect(fixture.nativeElement.textContent).toContain('Planilha expirada. Envie um novo lote');
+    expect(fixture.nativeElement.textContent).not.toContain('Baixar planilha XLSX');
+    http.expectNone((request) => request.url.endsWith('/spreadsheet'));
+  });
+
+  it('handles expiry after listing without navigating away and refreshes availability', () => {
+    const fixture = setup([completed()]);
+    fixture.componentInstance.download(completed());
+    http.expectOne('/api/receipt-batches/synthetic-batch/spreadsheet').flush(new Blob(), { status: 410, statusText: 'Gone' });
+    const batch = completed();
+    batch.spreadsheet!.available = false;
+    http.expectOne('/api/receipt-batches').flush({ batches: [batch], timeZone: 'America/Sao_Paulo' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Planilha expirada');
+    expect(fixture.componentInstance.downloading()).toBe('');
+    expect(fixture.nativeElement.textContent).not.toContain('Baixar planilha XLSX');
+  });
+
+  it('keeps a published workbook available after a temporary download failure', () => {
+    const fixture = setup([completed()]);
+    fixture.componentInstance.download(completed());
+    http.expectOne('/api/receipt-batches/synthetic-batch/spreadsheet').flush(new Blob(), { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Não foi possível baixar a planilha');
+    expect(fixture.nativeElement.textContent).toContain('Baixar planilha XLSX');
+    expect(fixture.componentInstance.downloading()).toBe('');
+  });
+
+  it('shows generation, publication and their controlled failure causes', () => {
+    const fixture = setup([{ ...saved, status: 'PROCESSING', attempts: [{ ...attempt, stage: 'GENERATING', processed: 1 }] }]);
+    expect(fixture.nativeElement.textContent).toContain('Gerando a planilha completa');
+    fixture.componentInstance.batches.set([{ ...saved, status: 'PROCESSING', attempts: [{ ...attempt, stage: 'PUBLISHING' }] }]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Confirmando a publicação da planilha');
+    for (const cause of ['XLSX_GENERATION_FAILED', 'XLSX_PUBLICATION_FAILED']) {
+      fixture.componentInstance.batches.set([{ ...saved, status: 'FAILED', attempts: [{ ...attempt, status: 'FAILED', stage: 'PUBLISHING', cause }] }]);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Nenhum download foi publicado');
+      expect(fixture.nativeElement.textContent).not.toContain('Baixar planilha XLSX');
+    }
   });
 
   it('shows file-specific field issues and requires new upload for content errors', () => {

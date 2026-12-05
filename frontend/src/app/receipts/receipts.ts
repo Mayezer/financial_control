@@ -19,6 +19,8 @@ export class Receipts {
   readonly mustRefresh = signal(false);
   readonly error = signal('');
   readonly notice = signal('');
+  readonly downloading = signal('');
+  readonly downloadError = signal<{ batchId: string; message: string } | null>(null);
   private timeZone = 'America/Sao_Paulo';
   private fetching = false;
   private revision = 0;
@@ -27,7 +29,8 @@ export class Receipts {
     this.load();
     interval(2000).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       if (!this.loadError() && this.batches().some((batch) => batch.status === 'PROCESSING'
-        || (batch.status === 'WAITING' && !batch.attempts.length && batch.originalsAvailable))) this.load(true);
+        || (batch.status === 'WAITING' && ((!batch.attempts.length && batch.originalsAvailable)
+          || batch.attempts.some((attempt) => attempt.status === 'VALIDATED'))))) this.load(true);
     });
   }
 
@@ -109,6 +112,35 @@ export class Receipts {
     return new Intl.DateTimeFormat('pt-BR', { timeZone: this.timeZone, dateStyle: 'short', timeStyle: 'short' }).format(new Date(value));
   }
 
+  download(batch: ReceiptBatch): void {
+    if (this.downloading() || batch.status !== 'COMPLETED' || !batch.spreadsheet?.available) return;
+    this.downloading.set(batch.id);
+    this.downloadError.set(null);
+    this.service.download(batch.id).pipe(timeout(15000), takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `comprovantes-${batch.id}.xlsx`;
+        link.click();
+        URL.revokeObjectURL(url);
+        this.downloading.set('');
+      },
+      error: (error: HttpErrorResponse) => {
+        this.downloading.set('');
+        const message = error.status === 410 ? 'Planilha expirada. Envie um novo lote para gerar outra.'
+          : error.status === 409 ? 'A planilha ainda não está disponível. Atualize a lista.'
+            : 'Não foi possível baixar a planilha. Confira os serviços locais e tente novamente.';
+        this.downloadError.set({ batchId: batch.id, message });
+        if (error.status === 410 || error.status === 409) {
+          this.batches.update((batches) => batches.map((item) => item.id === batch.id && item.spreadsheet
+            ? { ...item, spreadsheet: { ...item.spreadsheet, available: false } } : item));
+          this.load();
+        }
+      },
+    });
+  }
+
   size(bytes: number): string {
     return (bytes / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' MiB';
   }
@@ -124,6 +156,8 @@ export class Receipts {
   cause(value: string | null): string {
     if (value === 'ATTEMPT_TIMEOUT') return 'O processamento excedeu o prazo de dez minutos.';
     if (value === 'PROCESS_STOPPED') return 'O processamento foi interrompido antes da confirmação.';
+    if (value === 'XLSX_GENERATION_FAILED') return 'Não foi possível gerar a planilha completa. Nenhum download foi publicado.';
+    if (value === 'XLSX_PUBLICATION_FAILED') return 'Não foi possível confirmar a gravação da planilha. Nenhum download foi publicado.';
     return 'Não foi possível concluir o processamento do lote.';
   }
 }

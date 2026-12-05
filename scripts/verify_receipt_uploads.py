@@ -134,8 +134,8 @@ def main():
         try:
             print("Compilando e subindo F2-03 em ambiente descartável…", flush=True)
             run("up", "--build", "-d", "--wait", "--wait-timeout", "180")
-            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5\n6\n7",
-                  "V1–V7 aplicadas uma vez em PostgreSQL real")
+            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5\n6\n7\n8",
+                  "V1–V8 aplicadas uma vez em PostgreSQL real")
             check(request()[1] == {"batches": [], "timeZone": "America/Sao_Paulo"}, "Banco novo não tem lotes e fornece o fuso configurado")
             bindings = json.loads(subprocess.check_output(["docker", "inspect", f"{project}-frontend-1"], text=True))[0]["NetworkSettings"]["Ports"]
             check(all(binding["HostIp"] == "127.0.0.1" for entries in bindings.values() if entries for binding in entries),
@@ -241,7 +241,7 @@ def main():
             sql("DROP TRIGGER f203_pause_original ON finance.receipt_originals; DROP FUNCTION finance.f203_pause_original()")
             snapshot = sql("SELECT id, encode(sha256(content), 'hex') FROM finance.receipt_originals ORDER BY id")
             def upload_metadata(result):
-                return {**result, "batches": [{key: value for key, value in batch.items() if key not in ("status", "attempts")}
+                return {**result, "batches": [{key: value for key, value in batch.items() if key not in ("status", "attempts", "spreadsheet")}
                                               for batch in result["batches"]]}
             batch_snapshot = upload_metadata(request(port=backend_port)[1])
             run("restart")

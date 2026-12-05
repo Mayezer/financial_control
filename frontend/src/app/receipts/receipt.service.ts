@@ -21,12 +21,13 @@ export interface ReceiptBatch {
   originalsAvailable: boolean;
   files: ReceiptOriginal[];
   attempts: ReceiptAttempt[];
+  spreadsheet: { publishedAt: string; expiresAt: string; sizeBytes: number; sha256: string; available: boolean } | null;
 }
 
 export interface ReceiptAttempt {
   id: string;
-  status: 'PROCESSING' | 'VALIDATED' | 'FAILED' | 'INTERRUPTED';
-  stage: 'READING_VALIDATING' | 'AWAITING_PUBLICATION';
+  status: 'PROCESSING' | 'VALIDATED' | 'FAILED' | 'INTERRUPTED' | 'COMPLETED';
+  stage: 'READING_VALIDATING' | 'AWAITING_PUBLICATION' | 'GENERATING' | 'PUBLISHING';
   startedAt: string;
   finishedAt: string | null;
   originalId: string | null;
@@ -48,5 +49,9 @@ export class ReceiptService {
     const body = new FormData();
     files.forEach((file) => body.append('files', file, file.name));
     return this.http.post<ReceiptBatch>('/api/receipt-batches', body, { headers: { 'X-Receipt-Upload': '1' } });
+  }
+
+  download(id: string) {
+    return this.http.get(`/api/receipt-batches/${encodeURIComponent(id)}/spreadsheet`, { responseType: 'blob' });
   }
 }

@@ -73,7 +73,7 @@ def main():
             run("up", "--build", "-d", "--wait", "--wait-timeout", "180")
             report(11, 2025, "0.00", "0.00", "0.00", 0)
             report(11, 2025, "0.00", "0.00", "0.00", 0, direct)
-            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5\n6\n7",
+            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5\n6\n7\n8",
                   "Relatório reutiliza migrações existentes, sem alterar esquema ou criar categorias iniciais")
             status, category = request(method="POST", path="/categories", payload={"name": "Teste mensal"})
             check(status == 201, "Categoria fictícia criada pela API")
