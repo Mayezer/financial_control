@@ -1,0 +1,59 @@
+<div class="page-heading">
+  <h1>Comprovantes</h1>
+  <p>Reúna os originais de cada lote neste computador.</p>
+</div>
+
+<section class="transaction-panel receipt-upload" aria-labelledby="receipt-upload-title">
+  <h2 id="receipt-upload-title">Enviar comprovantes</h2>
+  <p id="receipt-limits">PDF, JPG/JPEG ou PNG. De 1 a 10 arquivos, até 10 MiB por arquivo e 50 MiB por lote. PDFs com até 10 páginas e imagens com até 20 milhões de pixels.</p>
+  <p class="field-hint">Envie um comprovante por arquivo. Os originais ficam disponíveis por sete dias após a confirmação. A leitura dos campos e a geração da planilha serão disponibilizadas nas próximas etapas.</p>
+  <form (submit)="upload($event, receiptInput)" [attr.aria-busy]="saving()">
+    <label for="receipt-files">Arquivos do lote</label>
+    <input #receiptInput id="receipt-files" type="file" multiple accept=".pdf,.jpg,.jpeg,.png"
+      (change)="select(receiptInput)" [disabled]="saving()" aria-describedby="receipt-limits receipt-error"
+      [attr.aria-invalid]="error() ? 'true' : null">
+    @if (files().length) {
+      <ol class="receipt-selection">
+        @for (file of files(); track $index) { <li>{{ file.name }} <span>{{ size(file.size) }}</span></li> }
+      </ol>
+    }
+    <button type="submit" class="primary-button" [disabled]="saving() || loading() || loadError() || mustRefresh()">
+      {{ saving() ? 'Enviando e conferindo arquivos…' : 'Enviar lote' }}
+    </button>
+    <p id="receipt-error" class="field-error" role="alert">{{ error() }}</p>
+    <p class="success-notice" role="status" aria-live="polite">{{ notice() }}</p>
+  </form>
+</section>
+
+<section class="category-list-section" aria-labelledby="receipt-list-title" [attr.aria-busy]="loading()">
+  <div class="category-list-heading">
+    <h2 id="receipt-list-title">Lotes recebidos</h2>
+    <button type="button" (click)="load()" [disabled]="saving() || loading()">Atualizar lista</button>
+  </div>
+  @if (loading()) {
+    <p class="category-empty" role="status">Carregando lotes…</p>
+  } @else if (loadError()) {
+    <div class="category-empty" role="alert"><h3>Não foi possível carregar os lotes</h3><p>Confira os serviços locais e use Atualizar lista para tentar novamente.</p></div>
+  } @else if (!batches().length) {
+    <div class="category-empty"><h3>Seu primeiro lote começa aqui</h3><p>Selecione os comprovantes acima. O lote só aparece nesta lista depois que todos os originais forem guardados.</p></div>
+  } @else {
+    <p class="field-hint">Até 50 lotes mais recentes. Horários no fuso da aplicação.</p>
+    <div class="receipt-batches">
+      @for (batch of batches(); track batch.id) {
+        <article class="receipt-batch" [attr.aria-labelledby]="'batch-' + batch.id">
+          <div class="receipt-batch-heading"><h3 [id]="'batch-' + batch.id">{{ batch.files.length }} arquivo(s) · {{ size(batch.totalBytes) }}</h3><span class="local-badge">Aguardando</span></div>
+          <p class="field-hint">Envio confirmado em {{ date(batch.uploadConfirmedAt) }}</p>
+          <p class="field-hint">Lote {{ batch.id }}</p>
+          @if (batch.originalsAvailable) {
+            <p class="success-notice">Originais disponíveis até {{ date(batch.originalsExpireAt) }}</p>
+          } @else {
+            <p class="field-error">Originais expirados. Envie os arquivos novamente.</p>
+          }
+          <ol class="receipt-selection">
+            @for (file of batch.files; track file.id) { <li>{{ file.filename }} <span>{{ size(file.sizeBytes) }} · {{ file.pageCount }} página(s)</span></li> }
+          </ol>
+        </article>
+      }
+    </div>
+  }
+</section>

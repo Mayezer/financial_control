@@ -7,7 +7,7 @@
       <a href="#transactions" [attr.aria-current]="page() === 'transactions' ? 'page' : null">Lançamentos</a>
       <a href="#categories" [attr.aria-current]="page() === 'categories' ? 'page' : null">Categorias</a>
       <a href="#reports" [attr.aria-current]="page() === 'reports' ? 'page' : null">Relatório mensal</a>
-      <span aria-disabled="true">Comprovantes <small>Em breve</small></span>
+      <a href="#receipts" [attr.aria-current]="page() === 'receipts' ? 'page' : null">Comprovantes</a>
     </nav>
     <div class="local-note"><span class="local-dot" aria-hidden="true"></span>Uso individual neste computador</div>
   </aside>
@@ -15,7 +15,9 @@
   <div class="workspace">
     <header class="topbar"><span>Seu espaço financeiro</span><span class="local-badge">Ambiente local</span></header>
     <main id="main">
-      @if (page() === 'categories') {
+      @if (page() === 'receipts') {
+        <app-receipts />
+      } @else if (page() === 'categories') {
         <app-categories />
       } @else if (page() === 'reports') {
         <app-monthly-report />

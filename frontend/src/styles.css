@@ -61,6 +61,18 @@ footer { font-size: 12px; color: var(--muted); margin-top: 28px; }
 .success-notice { color: var(--green); font-size: 13px; }
 .success-notice:not(:empty) { margin-top: 16px; }
 .category-list-section { margin-top: 36px; }
+.receipt-upload h2 { margin: 0 0 12px; font-size: 18px; }
+.receipt-upload form { margin-top: 24px; }
+.receipt-upload label { display: block; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
+.receipt-upload input { display: block; max-width: 100%; margin-bottom: 20px; font: inherit; font-size: 14px; }
+.receipt-upload input::file-selector-button { min-height: 44px; margin-right: 12px; padding: 10px 16px; border: 1px solid #b2bdcc; border-radius: 8px; background: #f8fafc; color: inherit; cursor: pointer; }
+.receipt-batches { display: grid; gap: 16px; margin-top: 16px; }
+.receipt-batch { padding: 24px; background: white; border: 1px solid var(--line); border-radius: 12px; }
+.receipt-batch-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.receipt-batch h3 { margin: 0; font-size: 16px; }
+.receipt-batch p { overflow-wrap: anywhere; }
+.receipt-selection { padding-left: 22px; font-size: 14px; line-height: 1.8; overflow-wrap: anywhere; }
+.receipt-selection span { color: var(--muted); font-size: 12px; }
 .category-list-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; }
 .category-list-heading h2 { margin: 0; }
 .category-list-heading h2 span { display: inline-block; margin-left: 8px; padding: 4px 9px; border-radius: 20px; font-size: 12px; color: var(--muted); background: #e5eeff; font-variant-numeric: tabular-nums; }

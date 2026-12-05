@@ -1,0 +1,115 @@
+package com.financialcontrol;
+
+import java.io.IOException;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+@RequestMapping("/receipt-batches")
+public class ReceiptBatchController {
+    private final JdbcTemplate jdbc;
+    private final Clock clock;
+
+    public ReceiptBatchController(JdbcTemplate jdbc, Clock clock) {
+        this.jdbc = jdbc;
+        this.clock = clock;
+    }
+
+    @GetMapping
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public BatchList list() {
+        var batches = jdbc.query("""
+                SELECT id, status, total_bytes, upload_confirmed_at, originals_expire_at
+                FROM finance.receipt_batches WHERE upload_confirmed_at IS NOT NULL
+                ORDER BY upload_confirmed_at DESC, id DESC LIMIT 50
+                """, (row, index) -> batch((UUID) row.getObject("id"), row.getString("status"), row.getLong("total_bytes"),
+                        row.getTimestamp("upload_confirmed_at").toInstant(), row.getTimestamp("originals_expire_at").toInstant()));
+        return new BatchList(batches, clock.getZone().getId());
+    }
+
+    @PostMapping(consumes = "multipart/form-data")
+    @Transactional(rollbackFor = IOException.class)
+    public ResponseEntity<?> upload(@RequestParam(value = "files", required = false) List<MultipartFile> files,
+            @RequestHeader(value = "X-Receipt-Upload", required = false) String uploadHeader) throws IOException {
+        // Um formulário de outro site não pode enviar este cabeçalho; CORS permanece desabilitado.
+        if (!"1".equals(uploadHeader)) {
+            return ResponseEntity.status(403).body(new UploadError("Envie os arquivos pela tela de Comprovantes.", null));
+        }
+        if (files == null || files.isEmpty() || files.size() > 10) {
+            throw new ReceiptFileValidator.InvalidUpload(0, "Envie de 1 a 10 arquivos por lote.");
+        }
+        long total = 0;
+        for (int i = 0; i < files.size(); i++) {
+            long size = files.get(i).getSize();
+            if (size < 1 || size > ReceiptFileValidator.MAX_FILE_BYTES) {
+                throw new ReceiptFileValidator.InvalidUpload(i + 1, "Cada arquivo deve ter de 1 byte a 10 MiB.");
+            }
+            total += size;
+        }
+        if (total > ReceiptFileValidator.MAX_BATCH_BYTES) {
+            throw new ReceiptFileValidator.InvalidUpload(0, "O lote deve ter no máximo 50 MiB.");
+        }
+        var id = UUID.randomUUID();
+        jdbc.update("INSERT INTO finance.receipt_batches (id, file_count, total_bytes) VALUES (?, ?, ?)", id, files.size(), total);
+        for (int i = 0; i < files.size(); i++) {
+            var file = ReceiptFileValidator.validate(files.get(i), i + 1);
+            jdbc.update("""
+                    INSERT INTO finance.receipt_originals
+                        (id, batch_id, position, filename, media_type, size_bytes, sha256, page_count, content)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, UUID.randomUUID(), id, i + 1, file.filename(), file.mediaType(), (long) file.content().length,
+                    file.sha256(), file.pageCount(), file.content());
+        }
+        var confirmedAt = clock.instant();
+        var expiresAt = confirmedAt.plus(Duration.ofDays(7));
+        jdbc.update("UPDATE finance.receipt_batches SET upload_confirmed_at = ?, originals_expire_at = ? WHERE id = ?",
+                Timestamp.from(confirmedAt), Timestamp.from(expiresAt), id);
+        return ResponseEntity.status(201).body(batch(id, "WAITING", total, confirmedAt, expiresAt));
+    }
+
+    private Batch batch(UUID id, String status, long totalBytes, Instant confirmedAt, Instant expiresAt) {
+        var files = jdbc.query("""
+                SELECT id, position, filename, media_type, size_bytes, sha256, page_count, content IS NOT NULL AS stored
+                FROM finance.receipt_originals WHERE batch_id = ? ORDER BY position
+                """, (row, index) -> new Original((UUID) row.getObject("id"), row.getInt("position"), row.getString("filename"),
+                        row.getString("media_type"), row.getLong("size_bytes"), row.getString("sha256"),
+                        row.getInt("page_count"), row.getBoolean("stored")), id);
+        boolean available = clock.instant().isBefore(expiresAt) && !files.isEmpty() && files.stream().allMatch(Original::stored);
+        return new Batch(id, status, totalBytes, confirmedAt, expiresAt, available, files);
+    }
+
+    @ExceptionHandler(ReceiptFileValidator.InvalidUpload.class)
+    public ResponseEntity<UploadError> invalid(ReceiptFileValidator.InvalidUpload error) {
+        return ResponseEntity.badRequest().body(new UploadError(error.getMessage(), error.position == 0 ? null : error.position));
+    }
+
+    @ExceptionHandler({DataAccessException.class, TransactionException.class, IOException.class})
+    public ResponseEntity<UploadError> unavailable() {
+        return ResponseEntity.status(503).body(new UploadError("Não foi possível confirmar o envio. Atualize a lista antes de enviar novamente.", null));
+    }
+
+    public record BatchList(List<Batch> batches, String timeZone) {}
+    public record Batch(UUID id, String status, long totalBytes, Instant uploadConfirmedAt, Instant originalsExpireAt,
+            boolean originalsAvailable, List<Original> files) {}
+    public record Original(UUID id, int position, String filename, String mediaType, long sizeBytes, String sha256, int pageCount,
+            boolean stored) {}
+    public record UploadError(String message, Integer filePosition) {}
+}

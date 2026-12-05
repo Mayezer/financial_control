@@ -39,6 +39,25 @@ describe('App', () => {
 
   afterEach(() => http.verify());
 
+  it('opens receipts directly and reloads confirmed batches after navigation', () => {
+    window.history.replaceState(null, '', '/#receipts');
+    const fixture = TestBed.createComponent(App);
+    http.expectOne('/api/actuator/health/readiness').flush({ status: 'UP' });
+    fixture.detectChanges();
+    http.expectOne('/api/receipt-batches').flush({ batches: [], timeZone: 'America/Sao_Paulo' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('h1').textContent).toBe('Comprovantes');
+    expect(fixture.nativeElement.querySelector('a[aria-current="page"]').getAttribute('href')).toBe('#receipts');
+    for (const hash of ['#overview', '#receipts']) {
+      window.history.replaceState(null, '', '/' + hash);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      fixture.detectChanges();
+    }
+    http.expectOne('/api/receipt-batches').flush({ batches: [], timeZone: 'America/Sao_Paulo' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('h1').textContent).toBe('Comprovantes');
+  });
+
   it('opens monthly reports directly, preserves the section on skip and reloads after navigation', () => {
     window.history.replaceState(null, '', '/#reports');
     const fixture = TestBed.createComponent(App);
