@@ -1,6 +1,6 @@
 # Financial Control
 
-A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), income/expense recording with duplicate submission protection (F1-04/F1-05), transaction listing with combined filters (F1-06), transaction editing/deletion (F1-07), and monthly/category reports (F1-08/F1-09) are implemented. Phase 1 has passed its complete acceptance flow (F1-10), including validation, rollback, and persistence after service restarts and container recreation, as described in the [FSD](docs/FSD.md). Phase 2 receipt scope, field rules, and reference samples (F2-01) were approved on December 4, 2026. Receipt limits and retention are confirmed, and an isolated Java/Docker proof verifies the selected PDF, OCR, and XLSX tools (F2-02); receipt batch uploads with atomic original storage, format/size checks, and seven-day original retention are implemented (F2-03). Field extraction, OCR, and XLSX publication remain pending. Planning documents and test reports under `docs/` remain local and are excluded from Git.
+A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), income/expense recording with duplicate submission protection (F1-04/F1-05), transaction listing with combined filters (F1-06), transaction editing/deletion (F1-07), and monthly/category reports (F1-08/F1-09) are implemented. Phase 1 has passed its complete acceptance flow (F1-10), including validation, rollback, and persistence after service restarts and container recreation, as described in the [FSD](docs/FSD.md). Phase 2 receipt scope, field rules, and reference samples (F2-01) were approved on December 4, 2026. Receipt limits and retention are confirmed, and an isolated Java/Docker proof verifies the selected PDF, OCR, and XLSX tools (F2-02); receipt batch uploads with atomic original storage, format/size checks, and seven-day original retention are implemented (F2-03). An internal PDF text reader now locates issue-date, final-total, and issuer candidates while preserving the original document identity (F2-04). OCR, field validation, batch processing, and XLSX publication remain pending. Planning documents and test reports under `docs/` remain local and are excluded from Git.
 
 ## Setup and execution
 
@@ -137,7 +137,7 @@ Open **Comprovantes** to upload one receipt per PDF, JPG/JPEG, or PNG. Select 1â
 
 Migration V6 stores original bytes (`bytea`) and batch metadata in the existing PostgreSQL volume. One database transaction creates the batch, stores each original, and records confirmation. Failure or interruption before commit leaves no confirmed or partially stored batch. The originals have no HTTP download endpoint or public filesystem path. The database remains internal, and interface/API ports remain bound to loopback. Keep the existing database volume to preserve uploads when recreating containers; a complete database backup contains receipt originals and must remain private.
 
-`GET /api/receipt-batches` returns the 50 most recently confirmed batches and the application time zone, with file names, sizes, hashes, page counts, and retention timestamps; it never returns document bytes or extracted text. The interface shows **Aguardando**, confirmation, and the originals' expiry. This stage makes complete uploads eligible for later processing; field extraction, OCR, attempts, reprocessing, and XLSX downloads are not implemented yet. Uploads do not create financial entries or change reports.
+`GET /api/receipt-batches` returns the 50 most recently confirmed batches and the application time zone, with file names, sizes, hashes, page counts, and retention timestamps; it never returns document bytes or extracted text. The interface shows **Aguardando**, confirmation, and the originals' expiry. This stage makes complete uploads eligible for later processing. F2-04 adds an internal text reader as described below; OCR, field validation, attempts, reprocessing, and XLSX downloads are not implemented yet. Uploads do not create financial entries or change reports.
 
 Original retention starts at `uploadConfirmedAt`; `originalsExpireAt` is exactly 168 hours later. Availability uses the backend clock and ends at the exact expiry instant, without depending on physical cleanup. Startup and hourly cleanup clear expired bytes of waiting batches while retaining metadata and original timestamps. The interface then says **Originais expirados. Envie os arquivos novamente.** No active processing attempts exist yet; their file reservations will be integrated before processing is enabled.
 
@@ -150,6 +150,30 @@ python3 scripts/verify_receipt_uploads.py --keep
 ```
 
 The verifier requires the local synthetic F2-01 corpus and F2-02 page-count fixtures. Reports and sanitized evidence are written under the Git-ignored `docs/tests/F2-03/`. It checks all formats, inclusive limits, rejection/rollback, an incomplete HTTP upload, a process kill before confirmation, exact original hashes after restart/recreation, expiry, and unchanged financial data. The default run removes only its own test containers and volume; `--keep` prints the local review URL and cleanup command. Latest local verification on December 5, 2026 passed **117/117 integration checks**, **81/81 Java tests**, **123/123 Angular tests**, and **20/20 environment regression checks**; the production frontend build passed. Browser review also confirmed a three-file upload and persistence after reload. The owner approved the F2-03 tests on December 5, 2026 and authorized the next commit/push to `main`.
+
+## Reading receipt PDF text (F2-04)
+
+The backend includes an internal reader for the embedded text of already validated PDFs, using the existing PDFBox 3.0.8 dependency. It locates issue-date, final-total, and issuer candidates from explicit Portuguese labels, preserving the original UUID, filename, and SHA-256 hash. It reads across pages in visual order, without relying on a fixture filename, issuer name, or fixed coordinates. Subtotals, discounts, cash received, change, due dates, and customer names do not replace the requested fields.
+
+Field candidates retain their text, including missing, empty, repeated, or conflicting values. Calendar/BRL validation and conflict resolution follow in F2-06. A PDF with no embedded text indicates that OCR is required; it is not presented as a validated receipt. The field selector is separate from PDF loading so F2-05 can reuse it with OCR text. Parser failures use a sanitized message, and the reader does not log receipt text.
+
+This component has no HTTP endpoint yet. Uploads continue to stay **Aguardando**. Persistent attempts and interface progress follow in F2-07, with XLSX publication in F2-08. Reading a PDF does not write extracted fields, change financial entries, or alter receipt batches.
+
+Verify the actual backend classes against the approved synthetic text PDFs S01/S05 and the scanned PDF S02:
+
+```bash
+python3 scripts/verify_receipt_pdf_text.py
+```
+
+The verifier requires Docker and the local F2-01 corpus. It builds the backend, then runs the complete Java suite offline in a disposable test container with read-only fixture mounts. It compares S01/S05 with their approved hashes and expected fields, including the R$ 80.00 final total in S05, and checks that S02 requires OCR. Additional tests cover page/order changes, whitespace, labels, provenance, auxiliary fields, conflicting/missing candidates, and sanitized failures. It leaves the running application and database untouched. Reports and a local review page are written under Git-ignored `docs/tests/F2-04/`. On December 5, 2026, the backend build and **96/96 Java tests** passed, including all 15 reader cases and the 81 existing regression cases.
+
+To review the results after successful verification:
+
+```bash
+python3 -m http.server 42124 --bind 127.0.0.1 --directory docs/tests/F2-04
+```
+
+Open the [F2-04 test review](http://127.0.0.1:42124/). The owner approved the F2-04 tests on December 5, 2026 and authorized the 13th commit and push to `main`; the 12th commit, `50b1d84`, is already complete.
 
 ## Receipt limits, retention, and tool proof (F2-02)
 
