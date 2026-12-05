@@ -245,6 +245,128 @@ describe('Receipts', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Os originais permitem reprocessamento');
   });
 
+  function retryable(): ReceiptBatch {
+    return { ...saved, status: 'FAILED', attempts: [{ ...attempt, status: 'FAILED', action: 'REPROCESS',
+      cause: 'XLSX_PUBLICATION_FAILED', finishedAt: '2026-12-05T12:00:02Z' }] };
+  }
+
+  it('binds one reprocess request to the failed attempt and polls its queued batch', () => {
+    vi.useFakeTimers();
+    try {
+      const failed = retryable();
+      const fixture = setup([failed]);
+      const component = fixture.componentInstance;
+      expect(fixture.nativeElement.textContent).toContain('Reprocessar');
+      component.reprocess(failed);
+      component.reprocess(failed);
+      const request = http.expectOne('/api/receipt-batches/synthetic-batch/reprocess');
+      expect(request.request.body).toEqual({ attemptId: attempt.id });
+      expect(request.request.headers.get('X-Receipt-Reprocess')).toBe('1');
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Solicitando reprocessamento');
+      request.flush({ ...failed, status: 'WAITING' });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Aguardando nova leitura de todos os arquivos');
+      vi.advanceTimersByTime(2000);
+      http.expectOne('/api/receipt-batches').flush({ batches: [{ ...failed, status: 'PROCESSING',
+        attempts: [...failed.attempts, { ...attempt, id: 'new-attempt' }] }], timeZone: 'America/Sao_Paulo' });
+      expect(component.batches()[0].attempts).toHaveLength(2);
+      fixture.destroy();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('offers reprocessing only for the current technical failure or interruption with originals', () => {
+    const failed = retryable();
+    const fixture = setup([failed]);
+    const component = fixture.componentInstance;
+    for (const batch of [{ ...failed, originalsAvailable: false }, { ...failed, status: 'WAITING' as const },
+      { ...failed, status: 'PROCESSING' as const }, completed(),
+      { ...failed, attempts: [{ ...failed.attempts[0], action: 'NEW_UPLOAD' as const }] }]) {
+      component.batches.set([batch]);
+      fixture.detectChanges();
+      expect(component.canReprocess(batch)).toBe(false);
+      expect(Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+        .some((button) => button.textContent?.trim() === 'Reprocessar')).toBe(false);
+      component.reprocess(batch);
+    }
+    http.expectNone((request) => request.method === 'POST');
+    expect(component.canReprocess({ ...failed, status: 'INTERRUPTED',
+      attempts: [{ ...failed.attempts[0], status: 'INTERRUPTED' }] })).toBe(true);
+  });
+
+  it('requires refresh after an uncertain reprocess response and preserves that requirement against old queries', () => {
+    vi.useFakeTimers();
+    try {
+      const failed = retryable();
+      const fixture = setup([failed, saved]);
+      const component = fixture.componentInstance;
+      vi.advanceTimersByTime(2000);
+      const older = http.expectOne('/api/receipt-batches');
+      component.reprocess(failed);
+      http.expectOne('/api/receipt-batches/synthetic-batch/reprocess').flush(null, { status: 503, statusText: 'Unavailable' });
+      older.flush({ batches: [failed], timeZone: 'America/Sao_Paulo' });
+      expect(component.mustRefresh()).toBe(true);
+      component.reprocess(failed);
+      http.expectNone((request) => request.method === 'POST');
+      component.load();
+      http.expectOne('/api/receipt-batches').flush({ batches: [completed()], timeZone: 'America/Sao_Paulo' });
+      expect(component.mustRefresh()).toBe(false);
+      expect(component.reprocessError()).toBeNull();
+      expect(component.batches()[0].status).toBe('COMPLETED');
+      fixture.destroy();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('preserves the accepted reprocess response when an old poll arrives later', () => {
+    vi.useFakeTimers();
+    try {
+      const failed = retryable();
+      const fixture = setup([failed, saved]);
+      vi.advanceTimersByTime(2000);
+      const older = http.expectOne('/api/receipt-batches');
+      fixture.componentInstance.reprocess(failed);
+      http.expectOne('/api/receipt-batches/synthetic-batch/reprocess').flush({ ...failed, status: 'WAITING' });
+      older.flush({ batches: [failed], timeZone: 'America/Sao_Paulo' });
+      expect(fixture.componentInstance.batches()[0].status).toBe('WAITING');
+      fixture.destroy();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('shows server rejection when originals expire after listing and requests fresh availability', () => {
+    const failed = retryable();
+    const fixture = setup([failed]);
+    fixture.componentInstance.reprocess(failed);
+    http.expectOne('/api/receipt-batches/synthetic-batch/reprocess').flush({ message: 'Originais expirados. Envie novamente.' },
+      { status: 410, statusText: 'Gone' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Originais expirados. Envie novamente.');
+    expect(fixture.componentInstance.mustRefresh()).toBe(true);
+    expect(fixture.componentInstance.reprocessing()).toBe('');
+  });
+
+  it('reports an already completed batch when another request finished before this response', () => {
+    const failed = retryable();
+    const fixture = setup([failed]);
+    fixture.componentInstance.reprocess(failed);
+    http.expectOne('/api/receipt-batches/synthetic-batch/reprocess').flush(completed());
+    fixture.detectChanges();
+    expect(fixture.componentInstance.notice()).toContain('já está concluído');
+    expect(fixture.nativeElement.textContent).toContain('Baixar planilha XLSX');
+    expect(fixture.componentInstance.canReprocess(fixture.componentInstance.batches()[0])).toBe(false);
+  });
+
+  it('keeps failure history without showing obsolete recovery instructions on a completed batch', () => {
+    const batch = completed();
+    batch.attempts = [...retryable().attempts, { ...batch.attempts[0], id: 'completed-attempt' }];
+    const fixture = setup([batch]);
+    expect(fixture.nativeElement.textContent).toContain('Tentativa 1 · Falhou');
+    expect(fixture.nativeElement.textContent).toContain('Tentativa 2 · Concluído');
+    expect(fixture.nativeElement.textContent).toContain('Baixar planilha XLSX');
+    expect(fixture.nativeElement.textContent).not.toContain('com os comprovantes corrigidos e legíveis');
+    expect(fixture.nativeElement.textContent).not.toContain('Envie os arquivos novamente.');
+    expect(fixture.nativeElement.textContent).not.toContain('Os originais permitem reprocessamento');
+  });
+
   it('stops polling on query failure and lets the user recover without resending the upload', () => {
     vi.useFakeTimers();
     try {

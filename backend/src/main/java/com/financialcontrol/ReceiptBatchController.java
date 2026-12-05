@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -76,6 +77,44 @@ public class ReceiptBatchController {
 
     private ResponseEntity<UploadError> downloadError(int status, String message) {
         return ResponseEntity.status(status).header(HttpHeaders.CACHE_CONTROL, "no-store").body(new UploadError(message, null));
+    }
+
+    @PostMapping("/{id}/reprocess")
+    @Transactional
+    public ResponseEntity<?> reprocess(@PathVariable UUID id, @RequestBody ReprocessRequest request,
+            @RequestHeader(value = "X-Receipt-Reprocess", required = false) String header) {
+        if (!"1".equals(header)) return downloadError(403, "Solicite o reprocessamento pela tela de Comprovantes.");
+        if (request.attemptId() == null) return downloadError(400, "Informe a tentativa que deseja reprocessar.");
+        var batches = jdbc.query("""
+                SELECT status, total_bytes, upload_confirmed_at, originals_expire_at
+                FROM finance.receipt_batches WHERE id = ? AND upload_confirmed_at IS NOT NULL FOR UPDATE
+                """, (row, index) -> batch(id, row.getString("status"), row.getLong("total_bytes"),
+                        row.getTimestamp("upload_confirmed_at").toInstant(), row.getTimestamp("originals_expire_at").toInstant()), id);
+        if (batches.isEmpty()) return downloadError(404, "Lote não encontrado.");
+        var batch = batches.getFirst();
+        if (batch.attempts().stream().noneMatch(attempt -> attempt.id().equals(request.attemptId()))) {
+            return downloadError(409, "A tentativa não pertence a este lote. Atualize a lista.");
+        }
+        if (batch.status().equals("COMPLETED")) {
+            return batch.spreadsheet() != null && batch.spreadsheet().available()
+                    ? ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").body(batch)
+                    : downloadError(410, "Planilha expirada ou indisponível. Envie um novo lote para gerar outra.");
+        }
+        var latest = batch.attempts().getLast();
+        if (batch.status().equals("WAITING") && !batch.originalsAvailable()) {
+            return downloadError(410, "Originais expirados ou indisponíveis. Envie os arquivos novamente.");
+        }
+        // A retry is bound to the observed failure, even if its response arrives after another failure.
+        if (!latest.id().equals(request.attemptId()) || batch.status().equals("WAITING") || batch.status().equals("PROCESSING")) {
+            return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").body(batch);
+        }
+        if (!batch.originalsAvailable()) return downloadError(410, "Originais expirados ou indisponíveis. Envie os arquivos novamente.");
+        if ((!latest.status().equals("FAILED") && !latest.status().equals("INTERRUPTED")) || !latest.action().equals("REPROCESS")) {
+            return downloadError(409, "Há um problema de conteúdo. Envie um novo lote com os comprovantes corrigidos e legíveis.");
+        }
+        jdbc.update("UPDATE finance.receipt_batches SET status = 'WAITING' WHERE id = ?", id);
+        return ResponseEntity.accepted().header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(batch(id, "WAITING", batch.totalBytes(), batch.uploadConfirmedAt(), batch.originalsExpireAt()));
     }
 
     @PostMapping(consumes = "multipart/form-data")
@@ -162,12 +201,15 @@ public class ReceiptBatchController {
     @ExceptionHandler({DataAccessException.class, TransactionException.class, IOException.class})
     public ResponseEntity<UploadError> unavailable(jakarta.servlet.http.HttpServletRequest request) {
         return ResponseEntity.status(503).header(HttpHeaders.CACHE_CONTROL, "no-store").body(new UploadError(
-                request.getMethod().equals("POST")
+                request.getRequestURI().endsWith("/reprocess")
+                    ? "Não foi possível confirmar o reprocessamento. Atualize a lista antes de tentar novamente."
+                    : request.getMethod().equals("POST")
                     ? "Não foi possível confirmar o envio. Atualize a lista antes de enviar novamente."
                     : "Não foi possível consultar os comprovantes. Confira os serviços locais e tente novamente.", null));
     }
 
     public record BatchList(List<Batch> batches, String timeZone) {}
+    public record ReprocessRequest(UUID attemptId) {}
     public record Batch(UUID id, String status, long totalBytes, Instant uploadConfirmedAt, Instant originalsExpireAt,
             boolean originalsAvailable, List<Original> files, List<Attempt> attempts, Spreadsheet spreadsheet) {}
     public record Spreadsheet(Instant publishedAt, Instant expiresAt, int sizeBytes, String sha256, boolean available) {}

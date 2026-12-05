@@ -17,7 +17,7 @@
         @for (file of files(); track $index) { <li>{{ file.name }} <span>{{ size(file.size) }}</span></li> }
       </ol>
     }
-    <button type="submit" class="primary-button" [disabled]="saving() || loading() || loadError() || mustRefresh()">
+    <button type="submit" class="primary-button" [disabled]="saving() || !!reprocessing() || loading() || loadError() || mustRefresh()">
       {{ saving() ? 'Enviando e conferindo arquivos…' : 'Enviar lote' }}
     </button>
     <p id="receipt-error" class="field-error" role="alert">{{ error() }}</p>
@@ -28,7 +28,7 @@
 <section class="category-list-section" aria-labelledby="receipt-list-title" [attr.aria-busy]="loading()">
   <div class="category-list-heading">
     <h2 id="receipt-list-title">Lotes recebidos</h2>
-    <button type="button" (click)="load()" [disabled]="saving() || loading()">Atualizar lista</button>
+    <button type="button" (click)="load()" [disabled]="saving() || !!reprocessing() || loading()">Atualizar lista</button>
   </div>
   @if (loading()) {
     <p class="category-empty" role="status">Carregando lotes…</p>
@@ -47,7 +47,7 @@
           @if (batch.originalsAvailable) {
             <p class="success-notice">Originais disponíveis até {{ date(batch.originalsExpireAt) }}</p>
           } @else {
-            <p class="field-error">Originais expirados. Envie os arquivos novamente.</p>
+            <p class="field-error">Originais expirados.{{ batch.status === 'COMPLETED' ? '' : ' Envie os arquivos novamente.' }}</p>
           }
           @if (batch.status === 'COMPLETED' && batch.spreadsheet; as spreadsheet) {
             @if (spreadsheet.available) {
@@ -60,6 +60,16 @@
             }
           }
           @if (downloadError()?.batchId === batch.id) { <p class="field-error" role="alert">{{ downloadError()?.message }}</p> }
+          @if (canReprocess(batch)) {
+            <button type="button" class="primary-button" (click)="reprocess(batch)"
+              [disabled]="!!reprocessing() || saving() || loading() || loadError() || mustRefresh()">
+              {{ reprocessing() === batch.id ? 'Solicitando reprocessamento…' : 'Reprocessar' }}
+            </button>
+          }
+          @if (reprocessError()?.batchId === batch.id) { <p class="field-error" role="alert">{{ reprocessError()?.message }}</p> }
+          @if (batch.status === 'WAITING' && batch.originalsAvailable && batch.attempts.at(-1)?.action === 'REPROCESS') {
+            <p role="status">Reprocessamento solicitado. Aguardando nova leitura de todos os arquivos.</p>
+          }
           <ol class="receipt-selection">
             @for (file of batch.files; track file.id) { <li>{{ file.filename }} <span>{{ size(file.sizeBytes) }} · {{ file.pageCount }} página(s)</span></li> }
           </ol>
@@ -90,10 +100,12 @@
                 @if (attempt.cause !== 'DOCUMENT_REJECTED') {
                   <p class="field-error">{{ filename(batch, attempt.originalId) }}: {{ cause(attempt.cause) }}</p>
                 }
-                @if (attempt.action === 'NEW_UPLOAD' || !batch.originalsAvailable) {
-                  <p>Envie um novo lote com os comprovantes corrigidos e legíveis.</p>
-                } @else {
-                  <p>Falha técnica ou interrupção. Os originais permitem reprocessamento enquanto disponíveis; essa ação será disponibilizada em uma próxima etapa.</p>
+                @if ($last && (batch.status === 'FAILED' || batch.status === 'INTERRUPTED')) {
+                  @if (attempt.action === 'NEW_UPLOAD' || !batch.originalsAvailable) {
+                    <p>Envie um novo lote com os comprovantes corrigidos e legíveis.</p>
+                  } @else {
+                    <p>Falha técnica ou interrupção. Os originais permitem reprocessamento enquanto disponíveis. Cada nova tentativa relê todos os arquivos.</p>
+                  }
                 }
               }
             </section>

@@ -100,7 +100,10 @@ public class ReceiptProcessor {
                     SELECT b.id FROM finance.receipt_batches b
                     WHERE b.status = 'WAITING' AND b.upload_confirmed_at IS NOT NULL AND (
                       (b.originals_expire_at > ?
-                       AND NOT EXISTS (SELECT 1 FROM finance.receipt_attempts a WHERE a.batch_id = b.id)
+                       AND (NOT EXISTS (SELECT 1 FROM finance.receipt_attempts a WHERE a.batch_id = b.id)
+                         OR (SELECT a.action = 'REPROCESS' AND a.status IN ('FAILED', 'INTERRUPTED')
+                             FROM finance.receipt_attempts a WHERE a.batch_id = b.id
+                             ORDER BY a.started_at DESC, a.id DESC LIMIT 1))
                        AND (SELECT count(*) FROM finance.receipt_originals o
                             WHERE o.batch_id = b.id AND o.content IS NOT NULL) = b.file_count)
                       OR EXISTS (SELECT 1 FROM finance.receipt_attempts a WHERE a.batch_id = b.id

@@ -20,6 +20,8 @@ export class Receipts {
   readonly error = signal('');
   readonly notice = signal('');
   readonly downloading = signal('');
+  readonly reprocessing = signal('');
+  readonly reprocessError = signal<{ batchId: string; message: string } | null>(null);
   readonly downloadError = signal<{ batchId: string; message: string } | null>(null);
   private timeZone = 'America/Sao_Paulo';
   private fetching = false;
@@ -29,13 +31,14 @@ export class Receipts {
     this.load();
     interval(2000).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       if (!this.loadError() && this.batches().some((batch) => batch.status === 'PROCESSING'
-        || (batch.status === 'WAITING' && ((!batch.attempts.length && batch.originalsAvailable)
+        || (batch.status === 'WAITING' && ((batch.originalsAvailable
+          && (!batch.attempts.length || batch.attempts.at(-1)?.action === 'REPROCESS'))
           || batch.attempts.some((attempt) => attempt.status === 'VALIDATED'))))) this.load(true);
     });
   }
 
   load(background = false): void {
-    if (this.saving() || this.fetching) return;
+    if (this.saving() || this.reprocessing() || this.fetching) return;
     this.fetching = true;
     const revision = this.revision;
     if (!background) this.loading.set(true);
@@ -46,6 +49,7 @@ export class Receipts {
           this.batches.set(result.batches);
           this.timeZone = result.timeZone;
           this.mustRefresh.set(false);
+          this.reprocessError.set(null);
         }
         this.fetching = false;
         this.loading.set(false);
@@ -66,7 +70,7 @@ export class Receipts {
 
   upload(event: Event, input: HTMLInputElement): void {
     event.preventDefault();
-    if (this.saving() || this.loading() || this.loadError() || this.mustRefresh()) return;
+    if (this.saving() || this.reprocessing() || this.loading() || this.loadError() || this.mustRefresh()) return;
     this.error.set('');
     this.notice.set('');
     const files = this.files();
@@ -110,6 +114,38 @@ export class Receipts {
 
   date(value: string): string {
     return new Intl.DateTimeFormat('pt-BR', { timeZone: this.timeZone, dateStyle: 'short', timeStyle: 'short' }).format(new Date(value));
+  }
+
+  canReprocess(batch: ReceiptBatch): boolean {
+    const latest = batch.attempts.at(-1);
+    return (batch.status === 'FAILED' || batch.status === 'INTERRUPTED') && batch.originalsAvailable
+      && latest?.action === 'REPROCESS' && (latest.status === 'FAILED' || latest.status === 'INTERRUPTED');
+  }
+
+  reprocess(batch: ReceiptBatch): void {
+    if (!this.canReprocess(batch) || this.reprocessing() || this.saving() || this.loading() || this.loadError() || this.mustRefresh()) return;
+    this.reprocessing.set(batch.id);
+    this.reprocessError.set(null);
+    this.notice.set('');
+    this.revision++;
+    this.service.reprocess(batch.id, batch.attempts.at(-1)!.id)
+      .pipe(timeout(15000), takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (updated) => {
+          this.batches.update((batches) => batches.map((item) => item.id === updated.id ? updated : item));
+          this.reprocessing.set('');
+          this.notice.set(updated.status === 'COMPLETED' ? 'O lote já está concluído. Use a planilha disponível.'
+            : updated.status === 'WAITING' || updated.status === 'PROCESSING'
+              ? 'Solicitação confirmada. Acompanhe a nova leitura de todos os arquivos na lista.'
+              : 'A solicitação anterior já foi processada. Confira a tentativa mais recente antes de reprocessar.');
+        },
+        error: (error: HttpErrorResponse) => {
+          this.reprocessing.set('');
+          this.mustRefresh.set(true);
+          const message = (error.status === 409 || error.status === 410) && typeof error.error?.message === 'string'
+            ? error.error.message : 'Não foi possível confirmar o reprocessamento. Atualize a lista antes de tentar novamente.';
+          this.reprocessError.set({ batchId: batch.id, message });
+        },
+      });
   }
 
   download(batch: ReceiptBatch): void {

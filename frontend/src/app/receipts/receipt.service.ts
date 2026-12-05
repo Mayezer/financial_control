@@ -54,4 +54,9 @@ export class ReceiptService {
   download(id: string) {
     return this.http.get(`/api/receipt-batches/${encodeURIComponent(id)}/spreadsheet`, { responseType: 'blob' });
   }
+
+  reprocess(id: string, attemptId: string) {
+    return this.http.post<ReceiptBatch>(`/api/receipt-batches/${encodeURIComponent(id)}/reprocess`,
+      { attemptId }, { headers: { 'X-Receipt-Reprocess': '1' } });
+  }
 }
