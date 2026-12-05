@@ -60,7 +60,7 @@ def main():
             run("up", "--build", "-d", "--wait", "--wait-timeout", "180")
             check(request() == (200, []) and request(direct) == (200, []),
                   "Banco vazio retorna lista vazia pela API direta e pelo proxy local, sem login")
-            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5\n6",
+            check(sql("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank") == "1\n2\n3\n4\n5\n6\n7",
                   "Migrações existentes e recibos V5 aplicados em banco vazio")
             categories = []
             for name in ("Alimentação", "Salário"):

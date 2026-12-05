@@ -14,12 +14,26 @@ export interface ReceiptOriginal {
 
 export interface ReceiptBatch {
   id: string;
-  status: 'WAITING';
+  status: 'WAITING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'INTERRUPTED';
   totalBytes: number;
   uploadConfirmedAt: string;
   originalsExpireAt: string;
   originalsAvailable: boolean;
   files: ReceiptOriginal[];
+  attempts: ReceiptAttempt[];
+}
+
+export interface ReceiptAttempt {
+  id: string;
+  status: 'PROCESSING' | 'VALIDATED' | 'FAILED' | 'INTERRUPTED';
+  stage: 'READING_VALIDATING' | 'AWAITING_PUBLICATION';
+  startedAt: string;
+  finishedAt: string | null;
+  originalId: string | null;
+  cause: string | null;
+  action: 'NONE' | 'NEW_UPLOAD' | 'REPROCESS';
+  processed: number;
+  issues: { originalId: string; field: string; code: string; failureType: string; message: string }[];
 }
 
 @Injectable({ providedIn: 'root' })

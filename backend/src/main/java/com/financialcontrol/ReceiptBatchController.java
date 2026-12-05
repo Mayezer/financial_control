@@ -93,7 +93,24 @@ public class ReceiptBatchController {
                         row.getString("media_type"), row.getLong("size_bytes"), row.getString("sha256"),
                         row.getInt("page_count"), row.getBoolean("stored")), id);
         boolean available = clock.instant().isBefore(expiresAt) && !files.isEmpty() && files.stream().allMatch(Original::stored);
-        return new Batch(id, status, totalBytes, confirmedAt, expiresAt, available, files);
+        var attempts = jdbc.query("""
+                SELECT a.*, (SELECT count(*) FROM finance.receipt_attempt_documents d WHERE d.attempt_id = a.id) AS processed
+                FROM finance.receipt_attempts a WHERE a.batch_id = ? ORDER BY a.started_at, a.id
+                """, (row, index) -> {
+                    var attemptId = (UUID) row.getObject("id");
+                    var issues = jdbc.query("""
+                            SELECT i.original_id, i.field, i.code, i.failure_type, i.message
+                            FROM finance.receipt_attempt_issues i JOIN finance.receipt_originals o ON o.id = i.original_id
+                            WHERE i.attempt_id = ? ORDER BY o.position, i.field, i.code
+                            """, (issue, number) -> new AttemptIssue((UUID) issue.getObject("original_id"), issue.getString("field"),
+                                    issue.getString("code"), issue.getString("failure_type"), issue.getString("message")), attemptId);
+                    var finished = row.getTimestamp("finished_at");
+                    return new Attempt(attemptId, row.getString("status"), row.getString("stage"),
+                            row.getTimestamp("started_at").toInstant(), finished == null ? null : finished.toInstant(),
+                            (UUID) row.getObject("original_id"), row.getString("cause"), row.getString("action"),
+                            row.getInt("processed"), issues);
+                }, id);
+        return new Batch(id, status, totalBytes, confirmedAt, expiresAt, available, files, attempts);
     }
 
     @ExceptionHandler(ReceiptFileValidator.InvalidUpload.class)
@@ -108,7 +125,10 @@ public class ReceiptBatchController {
 
     public record BatchList(List<Batch> batches, String timeZone) {}
     public record Batch(UUID id, String status, long totalBytes, Instant uploadConfirmedAt, Instant originalsExpireAt,
-            boolean originalsAvailable, List<Original> files) {}
+            boolean originalsAvailable, List<Original> files, List<Attempt> attempts) {}
+    public record Attempt(UUID id, String status, String stage, Instant startedAt, Instant finishedAt,
+            UUID originalId, String cause, String action, int processed, List<AttemptIssue> issues) {}
+    public record AttemptIssue(UUID originalId, String field, String code, String failureType, String message) {}
     public record Original(UUID id, int position, String filename, String mediaType, long sizeBytes, String sha256, int pageCount,
             boolean stored) {}
     public record UploadError(String message, Integer filePosition) {}

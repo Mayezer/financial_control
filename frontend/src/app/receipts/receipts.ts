@@ -1,6 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { interval, timeout } from 'rxjs';
 import { ReceiptBatch, ReceiptService } from './receipt.service';
 
 @Component({
@@ -19,21 +20,38 @@ export class Receipts {
   readonly error = signal('');
   readonly notice = signal('');
   private timeZone = 'America/Sao_Paulo';
+  private fetching = false;
+  private revision = 0;
 
-  constructor() { this.load(); }
+  constructor() {
+    this.load();
+    interval(2000).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (!this.loadError() && this.batches().some((batch) => batch.status === 'PROCESSING'
+        || (batch.status === 'WAITING' && !batch.attempts.length && batch.originalsAvailable))) this.load(true);
+    });
+  }
 
-  load(): void {
-    if (this.saving() || this.loading()) return;
-    this.loading.set(true);
+  load(background = false): void {
+    if (this.saving() || this.fetching) return;
+    this.fetching = true;
+    const revision = this.revision;
+    if (!background) this.loading.set(true);
     this.loadError.set(false);
-    this.service.list().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.service.list().pipe(timeout(10000), takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (result) => {
-        this.batches.set(result.batches);
-        this.timeZone = result.timeZone;
-        this.mustRefresh.set(false);
+        if (revision === this.revision) {
+          this.batches.set(result.batches);
+          this.timeZone = result.timeZone;
+          this.mustRefresh.set(false);
+        }
+        this.fetching = false;
         this.loading.set(false);
       },
-      error: () => { this.loading.set(false); this.loadError.set(true); },
+      error: () => {
+        this.fetching = false;
+        this.loading.set(false);
+        if (revision === this.revision) this.loadError.set(true);
+      },
     });
   }
 
@@ -64,6 +82,7 @@ export class Receipts {
       this.error.set('O lote deve ter no máximo 50 MiB.'); return;
     }
     this.saving.set(true);
+    this.revision++;
     this.service.upload(files).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (batch) => {
         this.batches.update((batches) => [batch, ...batches].slice(0, 50));
@@ -92,5 +111,19 @@ export class Receipts {
 
   size(bytes: number): string {
     return (bytes / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' MiB';
+  }
+
+  status(value: ReceiptBatch['status']): string {
+    return { WAITING: 'Aguardando', PROCESSING: 'Em processamento', COMPLETED: 'Concluído', FAILED: 'Falhou', INTERRUPTED: 'Interrompido' }[value];
+  }
+
+  filename(batch: ReceiptBatch, id: string | null): string {
+    return batch.files.find((file) => file.id === id)?.filename ?? 'Lote';
+  }
+
+  cause(value: string | null): string {
+    if (value === 'ATTEMPT_TIMEOUT') return 'O processamento excedeu o prazo de dez minutos.';
+    if (value === 'PROCESS_STOPPED') return 'O processamento foi interrompido antes da confirmação.';
+    return 'Não foi possível concluir o processamento do lote.';
   }
 }

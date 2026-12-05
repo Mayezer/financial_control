@@ -2,15 +2,20 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Receipts } from './receipts';
-import { ReceiptBatch } from './receipt.service';
+import { ReceiptAttempt, ReceiptBatch } from './receipt.service';
 
 describe('Receipts', () => {
   let http: HttpTestingController;
   const saved: ReceiptBatch = {
     id: 'synthetic-batch', status: 'WAITING', totalBytes: 500,
     uploadConfirmedAt: '2026-12-05T12:00:00Z', originalsExpireAt: '2026-12-12T12:00:00Z', originalsAvailable: true,
+    attempts: [],
     files: [{ id: 'synthetic-file', position: 1, filename: '<script>fake</script>.pdf', mediaType: 'application/pdf',
       sizeBytes: 500, pageCount: 1, sha256: 'a'.repeat(64), stored: true }],
+  };
+  const attempt: ReceiptAttempt = {
+    id: 'attempt-uuid', status: 'PROCESSING', stage: 'READING_VALIDATING', startedAt: '2026-12-05T12:00:01Z',
+    finishedAt: null, originalId: 'synthetic-file', cause: null, action: 'NONE', processed: 0, issues: [],
   };
 
   beforeEach(() => {
@@ -108,5 +113,96 @@ describe('Receipts', () => {
       expect(component.error()).not.toBe('');
     }
     http.expectNone((request) => request.method === 'POST');
+  });
+
+  it('polls active attempts without hiding progress and stops after validation or destruction', () => {
+    vi.useFakeTimers();
+    try {
+      const fixture = setup([{ ...saved, status: 'PROCESSING', attempts: [attempt] }]);
+      expect(fixture.nativeElement.textContent).toContain('Em processamento');
+      expect(fixture.nativeElement.textContent).toContain('Lendo e validando: <script>fake</script>.pdf');
+      vi.advanceTimersByTime(2000);
+      expect(fixture.componentInstance.loading()).toBe(false);
+      http.expectOne('/api/receipt-batches').flush({ batches: [{ ...saved,
+        attempts: [{ ...attempt, status: 'VALIDATED', stage: 'AWAITING_PUBLICATION', processed: 1,
+          finishedAt: '2026-12-05T12:00:02Z', originalId: null }] }], timeZone: 'America/Sao_Paulo' });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Leitura validada. Aguardando geração');
+      expect(fixture.nativeElement.textContent).not.toContain('Concluído');
+      expect(fixture.nativeElement.querySelector('a[download]')).toBeNull();
+      vi.advanceTimersByTime(4000);
+      http.expectNone('/api/receipt-batches');
+      fixture.destroy();
+      vi.advanceTimersByTime(2000);
+      http.expectNone('/api/receipt-batches');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('shows file-specific field issues and requires new upload for content errors', () => {
+    const fixture = setup([{ ...saved, status: 'FAILED', attempts: [{ ...attempt, status: 'FAILED', action: 'NEW_UPLOAD',
+      cause: 'DOCUMENT_REJECTED', processed: 1, issues: [{ originalId: 'synthetic-file', field: 'AMOUNT', code: 'MISSING',
+        failureType: 'CONTENT', message: 'Valor total ausente.' }] }] }]);
+    expect(fixture.nativeElement.textContent).toContain('Falhou');
+    expect(fixture.nativeElement.textContent).toContain('<script>fake</script>.pdf: Valor total ausente. (MISSING)');
+    expect(fixture.nativeElement.textContent).toContain('Envie um novo lote');
+    expect(fixture.nativeElement.querySelector('script')).toBeNull();
+  });
+
+  it('distinguishes interruption and technical guidance while respecting expired originals', () => {
+    const fixture = setup([{ ...saved, status: 'INTERRUPTED', attempts: [{ ...attempt, status: 'INTERRUPTED',
+      action: 'REPROCESS', cause: 'PROCESS_STOPPED' }] }]);
+    expect(fixture.nativeElement.textContent).toContain('Interrompido');
+    expect(fixture.nativeElement.textContent).toContain('Os originais permitem reprocessamento');
+    fixture.componentInstance.batches.update((batches) => batches.map((batch) => ({ ...batch, originalsAvailable: false })));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Envie um novo lote');
+    expect(fixture.nativeElement.textContent).not.toContain('Os originais permitem reprocessamento');
+  });
+
+  it('stops polling on query failure and lets the user recover without resending the upload', () => {
+    vi.useFakeTimers();
+    try {
+      const fixture = setup([saved]);
+      vi.advanceTimersByTime(2000);
+      http.expectOne('/api/receipt-batches').flush(null, { status: 503, statusText: 'Unavailable' });
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Não foi possível carregar os lotes');
+      vi.advanceTimersByTime(4000);
+      http.expectNone('/api/receipt-batches');
+      fixture.componentInstance.load();
+      http.expectOne('/api/receipt-batches').flush({ batches: [], timeZone: 'America/Sao_Paulo' });
+      expect(fixture.componentInstance.loadError()).toBe(false);
+      fixture.destroy();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('preserves a new upload when an older background query responds later', () => {
+    vi.useFakeTimers();
+    try {
+      const fixture = setup([saved]);
+      vi.advanceTimersByTime(2000);
+      const older = http.expectOne('/api/receipt-batches');
+      fixture.componentInstance.files.set([new File(['test'], 'new.pdf')]);
+      fixture.componentInstance.upload(new Event('submit'), fixture.nativeElement.querySelector('input'));
+      http.expectOne('/api/receipt-batches').flush({ ...saved, id: 'new-batch' });
+      older.flush({ batches: [saved], timeZone: 'America/Sao_Paulo' });
+      expect(fixture.componentInstance.batches().map((batch) => batch.id)).toEqual(['new-batch', saved.id]);
+      fixture.destroy();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('does not let an old query clear uncertain-upload recovery', () => {
+    vi.useFakeTimers();
+    try {
+      const fixture = setup([saved]);
+      vi.advanceTimersByTime(2000);
+      const older = http.expectOne('/api/receipt-batches');
+      fixture.componentInstance.files.set([new File(['test'], 'new.pdf')]);
+      fixture.componentInstance.upload(new Event('submit'), fixture.nativeElement.querySelector('input'));
+      http.expectOne('/api/receipt-batches').flush(null, { status: 503, statusText: 'Unavailable' });
+      older.flush({ batches: [saved], timeZone: 'America/Sao_Paulo' });
+      expect(fixture.componentInstance.mustRefresh()).toBe(true);
+      fixture.destroy();
+    } finally { vi.useRealTimers(); }
   });
 });

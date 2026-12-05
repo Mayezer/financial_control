@@ -1,12 +1,12 @@
 <div class="page-heading">
   <h1>Comprovantes</h1>
-  <p>Reúna os originais de cada lote neste computador.</p>
+  <p>Envie os comprovantes e acompanhe a leitura de cada lote neste computador.</p>
 </div>
 
 <section class="transaction-panel receipt-upload" aria-labelledby="receipt-upload-title">
   <h2 id="receipt-upload-title">Enviar comprovantes</h2>
   <p id="receipt-limits">PDF, JPG/JPEG ou PNG. De 1 a 10 arquivos, até 10 MiB por arquivo e 50 MiB por lote. PDFs com até 10 páginas e imagens com até 20 milhões de pixels.</p>
-  <p class="field-hint">Envie um comprovante por arquivo. Os originais ficam disponíveis por sete dias após a confirmação. A leitura dos campos e a geração da planilha serão disponibilizadas nas próximas etapas.</p>
+  <p class="field-hint">Envie um comprovante por arquivo. Os originais ficam disponíveis por sete dias após a confirmação. A leitura começa automaticamente; a geração da planilha será disponibilizada na próxima etapa.</p>
   <form (submit)="upload($event, receiptInput)" [attr.aria-busy]="saving()">
     <label for="receipt-files">Arquivos do lote</label>
     <input #receiptInput id="receipt-files" type="file" multiple accept=".pdf,.jpg,.jpeg,.png"
@@ -41,7 +41,7 @@
     <div class="receipt-batches">
       @for (batch of batches(); track batch.id) {
         <article class="receipt-batch" [attr.aria-labelledby]="'batch-' + batch.id">
-          <div class="receipt-batch-heading"><h3 [id]="'batch-' + batch.id">{{ batch.files.length }} arquivo(s) · {{ size(batch.totalBytes) }}</h3><span class="local-badge">Aguardando</span></div>
+          <div class="receipt-batch-heading"><h3 [id]="'batch-' + batch.id">{{ batch.files.length }} arquivo(s) · {{ size(batch.totalBytes) }}</h3><span class="local-badge" role="status">{{ status(batch.status) }}</span></div>
           <p class="field-hint">Envio confirmado em {{ date(batch.uploadConfirmedAt) }}</p>
           <p class="field-hint">Lote {{ batch.id }}</p>
           @if (batch.originalsAvailable) {
@@ -52,6 +52,35 @@
           <ol class="receipt-selection">
             @for (file of batch.files; track file.id) { <li>{{ file.filename }} <span>{{ size(file.sizeBytes) }} · {{ file.pageCount }} página(s)</span></li> }
           </ol>
+          @for (attempt of batch.attempts; track attempt.id) {
+            <section aria-label="Tentativa de leitura">
+              <h4>Tentativa {{ $index + 1 }} · {{ attempt.status === 'VALIDATED' ? 'Leitura validada' : status(attempt.status) }}</h4>
+              <p class="field-hint">Identificador {{ attempt.id }} · Início {{ date(attempt.startedAt) }}</p>
+              @if (attempt.finishedAt) { <p class="field-hint">Término {{ date(attempt.finishedAt) }}</p> }
+              <p>{{ attempt.processed }} de {{ batch.files.length }} documento(s) conferido(s).</p>
+              @if (attempt.status === 'PROCESSING') {
+                <p role="status">Lendo e validando: {{ filename(batch, attempt.originalId) }}. Atualização automática a cada dois segundos.</p>
+              } @else if (attempt.status === 'VALIDATED') {
+                <p class="success-notice">Leitura validada. Aguardando geração e publicação da planilha, disponível na próxima etapa.</p>
+              } @else {
+                @if (attempt.issues.length) {
+                  <ul>
+                    @for (issue of attempt.issues; track $index) {
+                      <li class="field-error">{{ filename(batch, issue.originalId) }}: {{ issue.message }} ({{ issue.code }})</li>
+                    }
+                  </ul>
+                }
+                @if (attempt.cause !== 'DOCUMENT_REJECTED') {
+                  <p class="field-error">{{ filename(batch, attempt.originalId) }}: {{ cause(attempt.cause) }}</p>
+                }
+                @if (attempt.action === 'NEW_UPLOAD' || !batch.originalsAvailable) {
+                  <p>Envie um novo lote com os comprovantes corrigidos e legíveis.</p>
+                } @else {
+                  <p>Falha técnica ou interrupção. Os originais permitem reprocessamento enquanto disponíveis; essa ação será disponibilizada em uma próxima etapa.</p>
+                }
+              }
+            </section>
+          }
         </article>
       }
     </div>
