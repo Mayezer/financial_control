@@ -1,6 +1,6 @@
 # Financial Control
 
-A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), income/expense recording with duplicate submission protection (F1-04/F1-05), transaction listing with combined filters (F1-06), transaction editing/deletion (F1-07), and monthly/category reports (F1-08/F1-09) are implemented. Phase 1 has passed its complete acceptance flow (F1-10), including validation, rollback, and persistence after service restarts and container recreation, as described in the [FSD](docs/FSD.md). Phase 2 receipt scope, field rules, and reference samples (F2-01) were approved on December 4, 2026; receipt processing is not available yet. Planning documents and test reports under `docs/` remain local and are excluded from Git.
+A local, single-user application built with Java 25, Spring Boot, Angular, and PostgreSQL. The initial environment, category creation/listing/renaming (F1-03), income/expense recording with duplicate submission protection (F1-04/F1-05), transaction listing with combined filters (F1-06), transaction editing/deletion (F1-07), and monthly/category reports (F1-08/F1-09) are implemented. Phase 1 has passed its complete acceptance flow (F1-10), including validation, rollback, and persistence after service restarts and container recreation, as described in the [FSD](docs/FSD.md). Phase 2 receipt scope, field rules, and reference samples (F2-01) were approved on December 4, 2026. Receipt limits and retention are confirmed, and an isolated Java/Docker proof verifies the selected PDF, OCR, and XLSX tools (F2-02); receipt processing is not available in the application yet. Planning documents and test reports under `docs/` remain local and are excluded from Git.
 
 ## Setup and execution
 
@@ -127,7 +127,46 @@ Review the originals and expected results through the local gallery:
 python3 -m http.server 42121 --bind 127.0.0.1 --directory docs/tests/F2-01
 ```
 
-Then open the [F2-01 sample review](http://127.0.0.1:42121/). This serves only fictitious review material, independently of the application and database. The corpus, previews, generator, and reports stay under the Git-ignored `docs/` directory. Structural verification checks formats, PDF text/image layers, exact expected values, and file integrity; it does not run application extraction or OCR. F2-02 will choose production libraries, upload limits, and retention. Upload, extraction, XLSX generation, and reprocessing follow in their respective FSD stages.
+Then open the [F2-01 sample review](http://127.0.0.1:42121/). This serves only fictitious review material, independently of the application and database. The corpus, previews, generator, and reports stay under the Git-ignored `docs/` directory. Structural verification checks formats, PDF text/image layers, exact expected values, and file integrity; it does not run application extraction or OCR. F2-02 defines the tools and operational rules below. Upload, extraction, XLSX publication, and reprocessing follow in their respective FSD stages.
+
+## Receipt limits, retention, and tool proof (F2-02)
+
+The owner confirmed the following inclusive limits. They define the contract for the upcoming receipt module; the application does not accept uploads yet.
+
+| Resource | Accepted limit | Above the limit |
+| --- | --- | --- |
+| Files per batch | 1–10 | Reject the whole upload; empty batches are invalid. |
+| Bytes per file | 10 MiB (10,485,760 bytes), nonempty | Reject before content extraction. |
+| Bytes per batch | 50 MiB (52,428,800 bytes), sum of file contents | Reject the whole upload; multipart overhead is excluded from this sum. |
+| Pages per PDF | 1–10, including blank pages | Reject the whole document without truncating it. |
+
+For example, exactly 10 MiB is allowed; one additional byte is rejected. Five 10 MiB files reach the batch limit; adding one byte exceeds it. Real format detection and decoding must agree with the allowed format. Encrypted or corrupt PDFs and incompatible files are rejected. A multipage file still represents one receipt and one spreadsheet row. Future readers must also bound decoded images/rendered pages to 20 million pixels, process one page at a time, and enforce a 30-second OCR timeout and a ten-minute attempt deadline.
+
+Originals remain available for **seven 24-hour periods after durable confirmation of the complete upload**. A published spreadsheet remains available for **seven 24-hour periods after durable publication**, independently of the originals' expiry. Deadlines are persisted as UTC instants and displayed in the application's time zone. At the exact deadline, the resource is expired. Queries, restarts, and retries do not extend either deadline.
+
+An attempt may reserve originals only before their expiry. Files already reserved by an active attempt remain protected until it finishes or is recognized as interrupted, even if the deadline passes during processing. Waiting batches do not reserve files. An attempt that finishes after the originals expire may still publish a result with its own seven-day period. On restart, interrupted attempts release their reservations before cleanup. A download authorized before expiry may finish; new requests at or after expiry are rejected. Cleanup runs on startup and hourly, deleting expired bytes without active reservations; access expires immediately even if physical deletion must be retried.
+
+The future interface will show availability deadlines and explain **Originais expirados. Envie os arquivos novamente.** or **Planilha expirada. Envie um novo lote para gerar outra.** The backend must enforce these deadlines too. Technical failures can be reprocessed only while originals are available; content errors require a new upload. Completed batches reuse the same published spreadsheet within its retention. Expired originals do not invalidate an unexpired spreadsheet; an expired spreadsheet requires a new batch.
+
+The selected tools are [Apache PDFBox 3.0.8](https://pdfbox.apache.org/download) for PDF text, page counting, and rendering; [Tesseract 5.5.2](https://tesseract-ocr.github.io/tessdoc/Command-Line-Usage.html) with the Portuguese model, invoked locally through Java `ProcessBuilder`; and [Apache POI 6.0.0](https://poi.apache.org/download.html), using XSSF for XLSX. The isolated proof runs on Java 25 and Alpine, like the backend, with pinned Maven dependencies and OCR packages. No external OCR service or additional application service is required. The application will acquire each dependency in the stage that uses it.
+
+Run the proof with Docker. It requires the local synthetic F2-01 corpus and manifest, which remain excluded from Git:
+
+```bash
+python3 scripts/verify_receipt_toolchain.py
+```
+
+The script builds only `scripts/receipt-toolchain/`, verifies all 15 source hashes, and runs without network access as a non-root user, with read-only inputs and limited resources. It checks PDF text and Portuguese OCR tokens in all six accepted fixtures, the absence of readable text in the deliberately degraded fixture, PDF page counts of ten and eleven, and generation/reopening of an XLSX with three rows and typed dates, amounts, and literal text. **62/62 checks passed; the owner approved the F2-02 tests on December 5, 2026.** The local [report](docs/tests/F2-02/report.md) and [evidence](docs/tests/F2-02/evidence.json) record versions, the Portuguese model fingerprint, image identity, and artifact hashes.
+
+This proves tool compatibility. The demonstration spreadsheet is populated from the CA-04 expected values; it does not claim application field extraction or complete batch acceptance. Enforcement of upload limits, expiry, and recovery belongs to the later implementation stages. XLSX numeric precision must also be checked before publication in F2-08; the proof covers the reference amounts and does not establish exact cents for arbitrary magnitudes.
+
+To review the local evidence and download the demonstration workbook:
+
+```bash
+python3 -m http.server 42122 --bind 127.0.0.1 --directory docs/tests/F2-02
+```
+
+Open the [F2-02 test review](http://127.0.0.1:42122/). The review serves only synthetic proof artifacts and does not access the database.
 
 ## Verification
 
