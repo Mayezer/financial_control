@@ -1,6 +1,8 @@
 package com.financialcontrol;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -8,6 +10,9 @@ import java.util.Map;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -63,7 +68,33 @@ public class ReportController {
                 income.subtract(expenses).toPlainString(), count, categories));
     }
 
-    @ExceptionHandler(DataAccessException.class)
+    @GetMapping("/monthly/pdf")
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ResponseEntity<?> pdf(@RequestParam(required = false) String month,
+            @RequestParam(required = false) String year) throws IOException {
+        var response = monthly(month, year);
+        if (!(response.getBody() instanceof MonthlyReport report)) return response;
+        var entries = jdbc.query("""
+                SELECT t.movement_date, t.type, t.amount, c.name AS category_name, t.description
+                FROM finance.transactions t JOIN finance.categories c ON c.id = t.category_id
+                WHERE EXTRACT(MONTH FROM t.movement_date) = ? AND EXTRACT(YEAR FROM t.movement_date) = ?
+                ORDER BY t.movement_date, t.id
+                """, (row, index) -> new ReportEntry(row.getDate("movement_date").toLocalDate(), row.getString("type"),
+                        row.getBigDecimal("amount").setScale(2).toPlainString(), row.getString("category_name"),
+                        row.getString("description")), report.month(), report.year());
+        byte[] content = MonthlyReportPdf.generate(report, entries);
+        return ResponseEntity.ok().header("Cache-Control", "no-store").header("X-Content-Type-Options", "nosniff")
+                .header("Content-Disposition", "attachment; filename=\"relatorio-mensal-%04d-%02d.pdf\"".formatted(report.year(), report.month()))
+                .contentType(org.springframework.http.MediaType.APPLICATION_PDF).contentLength(content.length).body(content);
+    }
+
+    @ExceptionHandler(IOException.class)
+    public ResponseEntity<TransactionController.ApiError> pdfUnavailable() {
+        return ResponseEntity.status(503).body(new TransactionController.ApiError(
+                "Não foi possível gerar o PDF. Tente novamente.", Map.of()));
+    }
+
+    @ExceptionHandler({DataAccessException.class, TransactionException.class})
     public ResponseEntity<TransactionController.ApiError> unavailable() {
         return ResponseEntity.status(503).body(new TransactionController.ApiError(
                 "Não foi possível consultar o relatório. Confira os serviços locais e tente novamente.", Map.of()));
@@ -73,4 +104,5 @@ public class ReportController {
             long transactionCount, List<CategoryReport> categories) {}
 
     public record CategoryReport(long categoryId, String categoryName, String income, String expenses, long transactionCount) {}
+    public record ReportEntry(LocalDate date, String type, String amount, String category, String description) {}
 }

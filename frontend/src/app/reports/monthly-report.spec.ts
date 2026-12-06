@@ -24,7 +24,38 @@ describe('MonthlyReportComponent', () => {
     fixture.detectChanges();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => { http.verify(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  it('downloads the displayed period rather than unapplied filters and prevents repeated clicks', () => {
+    initialize(); change('month', '12'); change('year', '2026');
+    const create = vi.fn().mockReturnValue('blob:monthly-report');
+    const revoke = vi.fn();
+    vi.stubGlobal('URL', { createObjectURL: create, revokeObjectURL: revoke });
+    let filename = '';
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { filename = this.download; });
+    const button = fixture.nativeElement.querySelector('.report-actions .primary-button');
+    button.click(); fixture.detectChanges();
+    expect(button.disabled).toBe(true);
+    fixture.componentInstance.downloadPdf();
+    const request = http.expectOne('/api/reports/monthly/pdf?month=11&year=2025');
+    expect(request.request.responseType).toBe('blob');
+    request.flush(new Blob(['%PDF-1.7'], { type: 'application/pdf' })); fixture.detectChanges();
+    expect(click).toHaveBeenCalledOnce();
+    expect(filename).toBe('relatorio-mensal-2025-11.pdf');
+    expect(create).toHaveBeenCalledOnce(); expect(revoke).toHaveBeenCalledWith('blob:monthly-report');
+    expect(button.disabled).toBe(false);
+  });
+
+  it('preserves the report after a PDF failure and lets the user retry', () => {
+    initialize(); fixture.componentInstance.downloadPdf();
+    http.expectOne('/api/reports/monthly/pdf?month=11&year=2025').flush(new Blob(), { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Não foi possível baixar o PDF');
+    expect(fixture.nativeElement.textContent).toContain('R$ 920,00');
+    fixture.componentInstance.downloadPdf();
+    const retry = http.expectOne('/api/reports/monthly/pdf?month=11&year=2025');
+    fixture.destroy(); expect(retry.cancelled).toBe(true);
+  });
 
   function finish(report = summary, month = '11', year = '2025'): void {
     const request = http.expectOne(`/api/reports/monthly?month=${month}&year=${year}`);

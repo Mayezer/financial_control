@@ -7,6 +7,8 @@ describe('App', () => {
   let http: HttpTestingController;
 
   beforeEach(() => {
+    localStorage.clear();
+    delete document.documentElement.dataset['theme'];
     window.history.replaceState(null, '', '/');
     TestBed.configureTestingModule({
       imports: [App],
@@ -37,7 +39,54 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('h1').textContent).toBe('Controle financeiro');
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    localStorage.clear();
+    delete document.documentElement.dataset['theme'];
+    vi.restoreAllMocks();
+  });
+
+  it('toggles the theme and restores the saved preference', () => {
+    localStorage.setItem('financial-control-theme', 'dark');
+    const fixture = TestBed.createComponent(App);
+    http.expectOne('/api/actuator/health/readiness').flush({ status: 'UP' });
+    fixture.detectChanges();
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+    fixture.nativeElement.querySelector('.theme-toggle').click();
+    fixture.detectChanges();
+    expect(document.documentElement.dataset['theme']).toBe('light');
+    expect(localStorage.getItem('financial-control-theme')).toBe('light');
+    expect(fixture.nativeElement.querySelector('.theme-toggle').getAttribute('aria-label')).toBe('Ativar tema escuro');
+  });
+
+  it('keeps the theme control usable when storage is unavailable', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('unavailable'); });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('unavailable'); });
+    const fixture = TestBed.createComponent(App);
+    http.expectOne('/api/actuator/health/readiness').flush({ status: 'UP' });
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('.theme-toggle').click();
+    fixture.detectChanges();
+    expect(document.documentElement.dataset['theme']).toBe(fixture.componentInstance.dark() ? 'dark' : 'light');
+  });
+
+  it('opens the mobile menu, keeps keyboard focus inside it and closes with Escape', () => {
+    const fixture = TestBed.createComponent(App);
+    http.expectOne('/api/actuator/health/readiness').flush({ status: 'UP' });
+    fixture.componentInstance.compact.set(true);
+    fixture.componentInstance.menuOpen.set(false);
+    fixture.detectChanges();
+    const toggle = fixture.nativeElement.querySelector('#menu-toggle');
+    toggle.click(); fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(fixture.nativeElement.querySelector('#navigation').getAttribute('aria-modal')).toBe('true');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(fixture.nativeElement.querySelector('.drawer-close'));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(toggle);
+  });
 
   it('opens receipts directly and reloads confirmed batches after navigation', () => {
     window.history.replaceState(null, '', '/#receipts');
@@ -148,9 +197,9 @@ describe('App', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Conexão indisponível');
 
-    fixture.nativeElement.querySelector('button').click();
+    fixture.nativeElement.querySelector('.connection-panel button').click();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('button').disabled).toBe(true);
+    expect(fixture.nativeElement.querySelector('.connection-panel button').disabled).toBe(true);
     http.expectOne('/api/actuator/health/readiness').flush({ status: 'UP' });
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Tudo pronto para começar');

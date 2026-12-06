@@ -16,6 +16,60 @@ export class App {
   private readonly http = inject(HttpClient);
   readonly connection = signal<'checking' | 'ready' | 'unavailable'>('checking');
   readonly page = signal(this.pageFromHash());
+  readonly compact = signal(window.innerWidth < 900);
+  readonly menuOpen = signal(!this.compact());
+  readonly dark = signal(this.initialTheme());
+
+  private initialTheme(): boolean {
+    try {
+      const saved = localStorage.getItem('financial-control-theme');
+      if (saved === 'dark' || saved === 'light') return saved === 'dark';
+    } catch { /* The theme remains usable when storage is unavailable. */ }
+    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+  }
+
+  toggleTheme(): void {
+    this.dark.update((dark) => !dark);
+    this.applyTheme();
+    try { localStorage.setItem('financial-control-theme', this.dark() ? 'dark' : 'light'); } catch { /* Keep the in-memory choice. */ }
+  }
+
+  private applyTheme(): void {
+    document.documentElement.dataset['theme'] = this.dark() ? 'dark' : 'light';
+  }
+
+  closeMenu(): void {
+    this.menuOpen.set(false);
+    document.getElementById('menu-toggle')?.focus();
+  }
+
+  navigate(): void {
+    if (this.compact()) this.closeMenu();
+  }
+
+  @HostListener('window:resize')
+  resize(): void {
+    const compact = window.innerWidth < 900;
+    if (compact !== this.compact()) {
+      this.compact.set(compact);
+      this.menuOpen.set(!compact);
+    }
+  }
+
+  @HostListener('document:keydown', ['$event'])
+  menuKeyboard(event: KeyboardEvent): void {
+    if (!this.menuOpen() || !this.compact()) return;
+    if (event.key === 'Escape') this.closeMenu();
+    if (event.key !== 'Tab') return;
+    const controls = [...document.querySelectorAll<HTMLElement>('#navigation button, #navigation a')];
+    const first = controls[0], last = controls.at(-1);
+    if (!first || !last) return;
+    if (!controls.includes(document.activeElement as HTMLElement) || (event.shiftKey && document.activeElement === first)) {
+      event.preventDefault(); (event.shiftKey ? last : first).focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault(); first.focus();
+    }
+  }
 
   private pageFromHash(): string {
     return ['#categories', '#transactions', '#reports', '#receipts'].includes(location.hash) ? location.hash.slice(1) : 'overview';
@@ -28,6 +82,7 @@ export class App {
   }
 
   constructor() {
+    this.applyTheme();
     this.checkConnection();
   }
 

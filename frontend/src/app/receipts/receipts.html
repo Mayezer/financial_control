@@ -41,7 +41,7 @@
     <div class="receipt-batches">
       @for (batch of batches(); track batch.id) {
         <article class="receipt-batch" [attr.aria-labelledby]="'batch-' + batch.id">
-          <div class="receipt-batch-heading"><h3 [id]="'batch-' + batch.id">{{ batch.files.length }} arquivo(s) · {{ size(batch.totalBytes) }}</h3><span class="local-badge" role="status">{{ status(batch.status) }}</span></div>
+          <div class="receipt-batch-heading"><h3 [id]="'batch-' + batch.id">{{ batch.files.length }} arquivo(s) · {{ size(batch.totalBytes) }}</h3><span class="local-badge batch-status" [attr.data-status]="batch.status" role="status">{{ status(batch.status) }}</span></div>
           <p class="field-hint">Envio confirmado em {{ date(batch.uploadConfirmedAt) }}</p>
           <p class="field-hint">Lote {{ batch.id }}</p>
           @if (batch.originalsAvailable) {
@@ -80,6 +80,7 @@
               @if (attempt.finishedAt) { <p class="field-hint">Término {{ date(attempt.finishedAt) }}</p> }
               <p>{{ attempt.processed }} de {{ batch.files.length }} documento(s) conferido(s).</p>
               @if (attempt.status === 'PROCESSING') {
+                <progress class="receipt-progress" [value]="attempt.processed" [max]="batch.files.length" [attr.aria-label]="'Documentos conferidos: ' + attempt.processed + ' de ' + batch.files.length"></progress>
                 @if (attempt.stage === 'GENERATING' || attempt.stage === 'PUBLISHING') {
                   <p role="status">{{ attempt.stage === 'GENERATING' ? 'Gerando a planilha completa…' : 'Confirmando a publicação da planilha…' }} Atualização automática a cada dois segundos.</p>
                 } @else {

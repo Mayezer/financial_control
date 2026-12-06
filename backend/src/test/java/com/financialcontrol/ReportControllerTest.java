@@ -69,4 +69,24 @@ class ReportControllerTest {
         assertEquals(4, report.transactionCount());
         assertEquals(categories, report.categories());
     }
+
+    @Test
+    void pdfUsesTheSameValidationBeforeReadingAnyFinancialData() throws Exception {
+        var response = controller.pdf("13", "2025");
+        assertEquals(400, response.getStatusCode().value());
+        assertEquals(true, ((TransactionController.ApiError) response.getBody()).fields().containsKey("month"));
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void pdfReturnsAnAttachmentForAnEmptyValidPeriod() throws Exception {
+        when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<RowMapper<ReportController.CategoryReport>>any(), eq(11), eq(2025)))
+                .thenReturn(List.of());
+        var response = controller.pdf("11", "2025");
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals("application/pdf", response.getHeaders().getContentType().toString());
+        assertEquals("no-store", response.getHeaders().getCacheControl());
+        assertEquals(true, response.getHeaders().getFirst("Content-Disposition").contains("relatorio-mensal-2025-11.pdf"));
+        assertEquals(true, new String((byte[]) response.getBody(), 0, 5, java.nio.charset.StandardCharsets.US_ASCII).equals("%PDF-"));
+    }
 }

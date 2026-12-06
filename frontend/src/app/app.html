@@ -1,19 +1,32 @@
 <a class="skip-link" href="#main">Pular para o conteúdo</a>
-<div class="shell">
-  <aside class="sidebar" aria-label="Navegação principal">
-    <div class="brand"><span class="brand-mark" aria-hidden="true">FC</span><div><strong>Financial Control</strong><small>Finanças &amp; documentos</small></div></div>
+<div class="shell" [class.menu-open]="menuOpen()">
+  <button class="menu-backdrop" type="button" aria-label="Fechar menu" tabindex="-1" [hidden]="!compact() || !menuOpen()" (click)="closeMenu()"></button>
+  <aside id="navigation" class="sidebar" aria-label="Navegação principal" [attr.aria-hidden]="!menuOpen() ? 'true' : null"
+    [attr.inert]="!menuOpen() ? '' : null" [attr.role]="compact() && menuOpen() ? 'dialog' : null" [attr.aria-modal]="compact() && menuOpen() ? 'true' : null">
+    <div class="brand"><img class="brand-mark" src="assets/financial-control.png" width="44" height="44" alt=""><div><strong>Financial Control</strong><small>Finanças &amp; documentos</small></div></div>
+    <button type="button" class="drawer-close" aria-label="Fechar navegação" (click)="closeMenu()">Fechar <span aria-hidden="true">×</span></button>
     <nav aria-label="Seções">
-      <a href="#overview" [attr.aria-current]="page() === 'overview' ? 'page' : null">Visão geral</a>
-      <a href="#transactions" [attr.aria-current]="page() === 'transactions' ? 'page' : null">Lançamentos</a>
-      <a href="#categories" [attr.aria-current]="page() === 'categories' ? 'page' : null">Categorias</a>
-      <a href="#reports" [attr.aria-current]="page() === 'reports' ? 'page' : null">Relatório mensal</a>
-      <a href="#receipts" [attr.aria-current]="page() === 'receipts' ? 'page' : null">Comprovantes</a>
+      <a href="#overview" (click)="navigate()" [attr.aria-current]="page() === 'overview' ? 'page' : null">Visão geral</a>
+      <a href="#transactions" (click)="navigate()" [attr.aria-current]="page() === 'transactions' ? 'page' : null">Lançamentos</a>
+      <a href="#categories" (click)="navigate()" [attr.aria-current]="page() === 'categories' ? 'page' : null">Categorias</a>
+      <a href="#reports" (click)="navigate()" [attr.aria-current]="page() === 'reports' ? 'page' : null">Relatório mensal</a>
+      <a href="#receipts" (click)="navigate()" [attr.aria-current]="page() === 'receipts' ? 'page' : null">Comprovantes</a>
     </nav>
     <div class="local-note"><span class="local-dot" aria-hidden="true"></span>Uso individual neste computador</div>
   </aside>
 
   <div class="workspace">
-    <header class="topbar"><span>Seu espaço financeiro</span><span class="local-badge">Ambiente local</span></header>
+    <header class="topbar">
+      <div class="topbar-leading"><button id="menu-toggle" class="icon-button" type="button" aria-label="Alternar menu de navegação"
+        aria-controls="navigation" [attr.aria-expanded]="menuOpen()" (click)="menuOpen.set(!menuOpen())">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+      </button><span>Seu espaço financeiro</span></div>
+      <div class="topbar-actions"><button class="theme-toggle" type="button" [attr.aria-label]="dark() ? 'Ativar tema claro' : 'Ativar tema escuro'" (click)="toggleTheme()">
+        @if (dark()) { <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg> }
+        @else { <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/></svg> }
+        <span>{{ dark() ? 'Tema claro' : 'Tema escuro' }}</span>
+      </button><span class="local-badge">Ambiente local</span></div>
+    </header>
     <main id="main">
       @if (page() === 'receipts') {
         <app-receipts />
@@ -38,7 +51,7 @@
             }
             @case ('ready') {
               <h2 id="connection-title">Tudo pronto para começar</h2>
-              <p>A conexão com seus dados está disponível. Você já pode criar categorias e registrar lançamentos.</p>
+              <p>Registre movimentações, consulte seus relatórios e organize os comprovantes.</p>
             }
             @case ('unavailable') {
               <h2 id="connection-title">Conexão indisponível</h2>

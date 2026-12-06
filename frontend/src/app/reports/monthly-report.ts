@@ -20,6 +20,8 @@ export class MonthlyReportComponent {
   readonly report = signal<MonthlyReport | null>(null);
   readonly loading = signal(false);
   readonly loadError = signal(false);
+  readonly downloading = signal(false);
+  readonly downloadError = signal('');
   readonly formatAmount = formatAmount;
   readonly months = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
     'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
@@ -52,6 +54,7 @@ export class MonthlyReportComponent {
     this.loading.set(true);
     this.loadError.set(false);
     this.report.set(null);
+    this.downloadError.set('');
     if (!this.appliedPeriod) {
       this.request = this.calendar.context().pipe(timeout(15000), takeUntilDestroyed(this.destroyRef)).subscribe({
         next: ({ today }) => {
@@ -71,6 +74,29 @@ export class MonthlyReportComponent {
         },
         error: () => this.failed(),
       });
+  }
+
+  downloadPdf(): void {
+    const report = this.report();
+    if (!report || this.loading() || this.downloading()) return;
+    const period = { month: String(report.month), year: String(report.year) };
+    this.downloading.set(true);
+    this.downloadError.set('');
+    this.service.pdf(period).pipe(timeout(30000), takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `relatorio-mensal-${period.year}-${period.month.padStart(2, '0')}.pdf`;
+        link.click();
+        URL.revokeObjectURL(url);
+        this.downloading.set(false);
+      },
+      error: () => {
+        this.downloading.set(false);
+        this.downloadError.set('Não foi possível baixar o PDF. Confira os serviços locais e tente novamente.');
+      },
+    });
   }
 
   private failed(): void {

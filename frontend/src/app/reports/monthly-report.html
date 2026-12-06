@@ -2,8 +2,15 @@
 <section class="monthly-panel" aria-labelledby="report-title" [attr.aria-busy]="loading()">
   <div class="transaction-heading">
     <div><h2 id="report-title">Resumo do período</h2><p>Escolha o mês e o ano que deseja consultar.</p></div>
-    <button type="button" (click)="load()" [disabled]="loading()">Atualizar relatório</button>
+    <div class="report-actions">
+      <button type="button" (click)="load()" [disabled]="loading() || downloading()">Atualizar relatório</button>
+      <button class="primary-button" type="button" (click)="downloadPdf()" [disabled]="loading() || !report() || downloading()" [attr.aria-busy]="downloading()">
+        {{ downloading() ? 'Gerando PDF…' : 'Baixar relatório em PDF' }}
+      </button>
+    </div>
   </div>
+  <p class="field-hint">O PDF inclui resumo, categorias e lançamentos do período consultado, pronto para compartilhar com sua contadora.</p>
+  @if (downloadError()) { <p class="field-error" role="alert">{{ downloadError() }}</p> }
   <form (submit)="apply($event)" novalidate>
     <fieldset class="report-filters" [disabled]="loading()">
       <legend class="visually-hidden">Período do relatório mensal</legend>

@@ -31,4 +31,8 @@ export class ReportService {
   monthly(period: ReportPeriod) {
     return this.http.get<MonthlyReport>('/api/reports/monthly', { params: { ...period } });
   }
+
+  pdf(period: ReportPeriod) {
+    return this.http.get('/api/reports/monthly/pdf', { params: { ...period }, responseType: 'blob' });
+  }
 }
